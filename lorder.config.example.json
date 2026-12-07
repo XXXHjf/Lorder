@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "projectName": "lorder-project",
+  "ruleLanguage": "en",
+  "defaultWorker": "codex",
+  "delegation": {
+    "level": "L2",
+    "domains": {
+      "backendAndAlgorithms": "worker",
+      "frontendLogicAndState": "worker",
+      "frontendVisualAndMotion": "commander",
+      "docsAndDataScripts": "worker",
+      "testsAndRefactoring": "worker",
+      "remoteAndLongBatch": "worker"
+    },
+    "thresholds": {
+      "maxDirectEditLines": 20,
+      "inspectTriggerFiles": 3,
+      "inspectMaxSummaryLines": 30,
+      "maxRetryAttemptsBeforeHandoff": 1
+    }
+  },
+  "review": {
+    "enabled": true,
+    "minFilesChanged": 2,
+    "minNetLinesChanged": 51,
+    "requireOnCriticalPaths": true,
+    "maxRounds": 1
+  },
+  "contracts": {
+    "requireFivePartBrief": true,
+    "forbidRedundantNullChecks": true,
+    "forbidSilentTryCatch": true,
+    "forbidDualWriteCompatSwitches": true,
+    "forbidUnrequestedDepsOrCommits": true,
+    "enforceCrossFileImpactScan": true
+  },
+  "guardrails": {
+    "serviceTier": "default",
+    "disableHeavyDesktopPlugins": true,
+    "worktreeIsolation": true,
+    "forbidEscalationXhigh": true
+  },
+  "workers": {
+    "codex": {
+      "enabled": true,
+      "binaryPath": "",
+      "defaultModel": "gpt-5.3-codex",
+      "defaultEffort": "xhigh",
+      "escalationModel": "gpt-5.4",
+      "escalationEffort": "high",
+      "disabledPlugins": [
+        "computer-use@openai-bundled",
+        "unified-computer-use@openai-bundled",
+        "browser@openai-bundled",
+        "visualize@openai-bundled"
+      ]
+    },
+    "claude-code": {
+      "enabled": true,
+      "binaryPath": "",
+      "defaultModel": "claude-sonnet-4-6",
+      "defaultEffort": "high",
+      "escalationModel": "claude-opus-4-6",
+      "escalationEffort": "high"
+    },
+    "custom": {
+      "enabled": false,
+      "command": "",
+      "argsTemplate": [
+        "--mode",
+        "{{mode}}",
+        "--workdir",
+        "{{workdir}}"
+      ],
+      "defaultModel": "custom-default",
+      "defaultEffort": "high",
+      "escalationModel": "custom-default",
+      "escalationEffort": "high",
+      "env": {}
+    }
+  },
+  "export": {
+    "outDir": "./dist/exports",
+    "hosts": [
+      "antigravity",
+      "claude-code",
+      "cursor"
+    ]
+  }
+}

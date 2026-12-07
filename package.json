@@ -1,0 +1,39 @@
+{
+  "name": "lorder",
+  "version": "0.1.0",
+  "description": "Single-config commander/worker delegation compiler, cross-platform CLI worker runner, and bilingual local web console.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "lorder": "./dist/cli.js"
+  },
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "test": "vitest run",
+    "dev:web": "vite"
+  },
+  "dependencies": {
+    "input-switch-polyfill": "^1.12.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.0.0",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.3.0",
+    "@testing-library/user-event": "^14.6.0",
+    "@types/node": "^25.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "jsdom": "^26.1.0",
+    "typescript": "^5.8.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}
