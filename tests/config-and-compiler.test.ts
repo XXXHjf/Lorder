@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { renderWorkerSkill } from '../src/compiler/shared.js';
 import {
   ConfigValidationError,
   DEFAULT_CONFIG_FILENAME,
@@ -32,13 +33,15 @@ const expectedPaths = [
   'antigravity/plugin.json',
   'antigravity/rules/AGENTS.md',
   'antigravity/skills/lorder-worker/SKILL.md',
+  'codex/AGENTS.md',
+  'codex/.codex/skills/lorder-worker/SKILL.md',
   'claude-code/CLAUDE.md',
   'claude-code/.claude/skills/lorder-worker/SKILL.md',
   'cursor/.cursor/rules/lorder.mdc',
 ];
 
 function customConfig(): LorderConfig {
-  const config = createDefaultConfig();
+  const config = createDefaultConfig({ strategy: 'strict' });
   config.delegation.level = 'custom';
   return config;
 }
@@ -52,7 +55,7 @@ describe('delegation presets', () => {
   ] as const)('uses the expected routes and limits for %s', (level, routes, limits) => {
     const config = createDefaultConfig({ level, ruleLanguage: 'zh-CN', projectName: 'sample-app' });
     const { domains, thresholds } = config.delegation;
-    expect(config).toMatchObject({ projectName: 'sample-app', ruleLanguage: 'zh-CN', delegation: { level } });
+    expect(config).toMatchObject({ projectName: 'sample-app', ruleLanguage: 'zh-CN', delegation: { strategy: 'strict', level } });
     expect(DOMAIN_KEYS.map((key) => domains[key])).toEqual(routes);
     expect([
       thresholds.maxDirectEditLines,
@@ -72,18 +75,19 @@ describe('delegation presets', () => {
     expect(updateDelegationThreshold(original, 'maxDirectEditLines', 20).delegation.level).toBe('L2');
     expect(domainEdit.delegation.level).toBe('custom');
     expect(thresholdEdit.delegation.level).toBe('custom');
+    expect(thresholdEdit.delegation.strategy).toBe('adaptive');
     expect(updateDelegationDomain(domainEdit, 'frontendVisualAndMotion', 'commander')).toEqual(original);
     expect(updateDelegationThreshold(thresholdEdit, 'inspectTriggerFiles', 3)).toEqual(domainEdit);
 
     const almostL3 = updateDelegationThreshold(thresholdEdit, 'maxDirectEditLines', 10);
     expect(updateDelegationThreshold(almostL3, 'inspectMaxSummaryLines', 25).delegation.level).toBe('L3');
-    expect(original.delegation).toEqual({ level: 'L2', ...DELEGATION_PRESETS.L2 });
+    expect(original.delegation).toEqual({ strategy: 'adaptive', level: 'L2', ...DELEGATION_PRESETS.L2 });
   });
 
   it('applies the complete preset without sharing mutable settings with the defaults', () => {
     const config = createDefaultConfig({ projectName: 'sample-app' });
     const applied = applyDelegationPreset(config, 'L4');
-    expect(applied).toEqual({ ...config, delegation: { level: 'L4', ...DELEGATION_PRESETS.L4 } });
+    expect(applied).toEqual({ ...config, delegation: { strategy: 'strict', level: 'L4', ...DELEGATION_PRESETS.L4 } });
     applied.delegation.domains.backendAndAlgorithms = 'commander';
     applied.delegation.thresholds.maxDirectEditLines = 10;
     config.workers.codex.disabledPlugins.pop();
@@ -97,8 +101,10 @@ describe('delegation presets', () => {
     const reversed = Object.fromEntries(Object.entries(domains).reverse()) as typeof domains;
     expect(detectDelegationLevel(reversed, thresholds)).toBe('L2');
     expect(MODEL_PRESETS).toEqual({
-      codex: ['gpt-5.3-codex', 'gpt-5.4', 'gpt-5.2-codex', 'gpt-5-codex', 'o3'],
+      codex: ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-5.3-codex', 'gpt-5.4', 'gpt-5.2-codex', 'gpt-5-codex', 'o3'],
       'claude-code': ['claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5', 'sonnet', 'opus'],
+      antigravity: ['gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-neon-medium', 'gemini-4-neon-low',
+        'gemini-4-carbon-high', 'gemini-4-hydrogen-high'],
       custom: ['custom-default', 'deepseek-coder', 'qwen3-coder', 'gemini-2.5-pro'],
     });
   });
@@ -112,13 +118,23 @@ describe('delegation presets', () => {
       projectName: 'lorder-project',
       ruleLanguage: 'en',
       defaultWorker: 'codex',
-      delegation: { level: 'L2' },
+      delegation: { strategy: 'adaptive', level: 'L2' },
       export: { outDir: './dist/exports', hosts: HOST_TARGETS },
     });
   });
 });
 
 describe('config validation', () => {
+  it('rejects an empty config', () => {
+    expect(validateConfig({}).ok).toBe(false);
+  });
+
+  it('fills in the default Antigravity worker for an older v1 config', () => {
+    const config = createDefaultConfig();
+    const { antigravity: _antigravity, ...workers } = config.workers;
+    expect(parseConfig({ ...config, workers })).toEqual(config);
+  });
+
   it('normalizes trimmed fields and accepts a string-to-string environment map', () => {
     const config = createDefaultConfig();
     config.projectName = '  sample app  ';
@@ -193,6 +209,7 @@ describe('config validation', () => {
     [['projectName'], 'a'.repeat(81)],
     [['ruleLanguage'], 'fr'],
     [['defaultWorker'], 'other'],
+    [['delegation', 'strategy'], 'other'],
     [['delegation', 'level'], 'L5'],
     [['delegation', 'domains', 'docsAndDataScripts'], 'other'],
     [['review', 'enabled'], 'true'],
@@ -240,31 +257,87 @@ describe('config validation', () => {
 });
 
 describe('host compiler', () => {
-  it('produces the six exact paths with host-specific metadata and shared instructions', () => {
+  it.each(['en', 'zh-CN'] as const)('keeps legacy v1 configurations strict without rewriting them in %s', (ruleLanguage) => {
+    const strict = createDefaultConfig({ strategy: 'strict', ruleLanguage });
+    const legacy = structuredClone(strict);
+    delete legacy.delegation.strategy;
+    const parsed = parseConfig(legacy);
+    expect(parsed.delegation).not.toHaveProperty('strategy');
+    const files = compileConfig(parsed);
+    expect(files).toEqual(compileConfig(strict));
+    expect(files[1].content).toContain(ruleLanguage === 'en' ? 'Direct edits may change up to 20 lines' : '主控最多直接修改 20 行');
+    expect(files[1].content).toContain('--resume-write');
+    expect(files[1].content).not.toContain('brief.md');
+    expect(files[2].content.match(/^[1-5]\. \*\*/gm)).toHaveLength(5);
+    expect(files[2].content).toContain('--prompt "');
+    expect(files[2].content).toContain('--prompt-file "brief.md"');
+    expect(files[2].content).toContain('--mode resume --session <id>');
+    expect(files[2].content).toContain('--resume-write');
+  });
+
+  it.each(['en', 'zh-CN'] as const)('routes adaptive work by task and ignores strict limits in %s', (ruleLanguage) => {
+    const config = createDefaultConfig({ ruleLanguage });
+    const files = compileConfig(config);
+    const rules = files[1].content;
+    const skill = files[2].content;
+    const phrases = ruleLanguage === 'en'
+      ? ['simple, well-defined tasks directly', 'complex, parallelizable or long-running', 'independent read-only review',
+        'only when explicitly requested', 'must not delegate further', 'model, effort and permissions']
+      : ['简单明确的任务由主控直接完成', '复杂、可并行或长耗时', '独立只读审查', '仅在用户明确要求时复核计划',
+        '不得再次派工', '模型、思考强度和权限'];
+    for (const phrase of phrases) expect(rules).toContain(phrase);
+    expect(rules).toContain(config.workers[config.defaultWorker].defaultModel);
+    expect(rules).not.toMatch(/Delegation thresholds|委派阈值|≥/);
+    expect(skill).toContain(ruleLanguage === 'en' ? 'No separate sections' : '无需分段');
+    expect(skill).not.toMatch(/^[1-5]\. \*\*/m);
+    expect(skill).toContain('--mode inspect');
+    expect(skill).toContain('--mode review');
+    expect(skill).toContain('--mode resume --session <id> --prompt');
+    expect(skill).toContain(ruleLanguage === 'en' ? 'read-only for unknown sessions' : '未知会话默认只读');
+    expect(skill).toContain('--resume-write');
+    const customSkill = renderWorkerSkill(config, { invokePrefix: 'node cli.js run --config active.json' });
+    expect(customSkill).toContain('node cli.js run --config active.json --mode exec --workdir "." --prompt "');
+    expect(customSkill).toContain('node cli.js run --config active.json --mode exec --workdir "." --prompt-file "brief.md"');
+
+    const other = createDefaultConfig({ ruleLanguage, strategy: 'adaptive', level: 'L4' });
+    other.review.minFilesChanged = 99;
+    other.review.minNetLinesChanged = 4999;
+    expect(compileConfig(other)).toEqual(files);
+    other.review.requireOnCriticalPaths = false;
+    expect(compileConfig(other)[1].content).not.toContain(phrases[2]);
+    other.review.requireOnCriticalPaths = true;
+    other.review.enabled = false;
+    expect(compileConfig(other)[1].content).not.toContain(phrases[2]);
+  });
+
+  it('produces the eight exact paths with host-specific metadata and shared instructions', () => {
     const files = compileConfig(createDefaultConfig());
     expect(files.map(({ relativePath }) => relativePath)).toEqual(expectedPaths);
     expect(files.map(({ host }) => host)).toEqual([
-      'antigravity', 'antigravity', 'antigravity', 'claude-code', 'claude-code', 'cursor',
+      'antigravity', 'antigravity', 'antigravity', 'codex', 'codex', 'claude-code', 'claude-code', 'cursor',
     ]);
-    const [manifest, antigravityRules, antigravitySkill, claudeRules, claudeSkill, cursorRules] = files;
+    const [manifest, antigravityRules, antigravitySkill, codexRules, codexSkill, claudeRules, claudeSkill, cursorRules] = files;
     expect(JSON.parse(manifest.content)).toEqual({
       name: 'lorder', displayName: 'Lorder', version: expect.stringMatching(/^\d+\.\d+\.\d+$/),
       description: expect.any(String), suggestedPrompts: expect.arrayContaining([expect.any(String)]),
     });
     expect(claudeRules.content).toBe(`<!-- LORDER:START -->\n${antigravityRules.content}<!-- LORDER:END -->\n`);
+    expect(codexRules.content).toBe(claudeRules.content);
     expect(cursorRules.content).toMatch(/^---\ndescription: "[^\n]+"\nglobs: "\*\*\/\*"\nalwaysApply: true\n---\n\n/);
     expect(cursorRules.content.endsWith(antigravityRules.content)).toBe(true);
     expect(claudeSkill.content).toBe(antigravitySkill.content);
+    expect(codexSkill.content).toBe(antigravitySkill.content);
     expect(claudeSkill.content).toMatch(/^---\nname: lorder-worker\ndescription: "[^\n]+"\n---\n/);
     expect(claudeSkill.content).toContain('lorder run --mode exec');
-    expect(claudeSkill.content.match(/^[1-5]\. \*\*/gm)).toHaveLength(5);
+    expect(codexSkill.content).toContain('--mode resume --session <id>');
+    expect(claudeSkill.content).toContain('--prompt "');
   });
 
   it('honors the configured host selection and order', () => {
     const config = createDefaultConfig();
     config.export.hosts = ['cursor', 'claude-code'];
     expect(compileConfig(config).map(({ relativePath }) => relativePath)).toEqual([
-      expectedPaths[5], expectedPaths[3], expectedPaths[4],
+      expectedPaths[7], expectedPaths[5], expectedPaths[6],
     ]);
   });
 
@@ -272,7 +345,7 @@ describe('host compiler', () => {
     const config = createDefaultConfig({ ruleLanguage, projectName: 'sample\r\napp' });
     const files = compileConfig(config);
     const expectedTitle = ruleLanguage === 'en' ? 'Lorder delegation rules' : 'Lorder 委派规则';
-    const expectedBrief = ruleLanguage === 'en' ? 'Five-part brief' : '五要素任务单';
+    const expectedBrief = ruleLanguage === 'en' ? 'objective, context' : '目标、背景';
     expect(files[1].content).toContain(expectedTitle);
     expect(files[2].content).toContain(expectedBrief);
     expect(files[0].content).toContain(ruleLanguage === 'en' ? 'delegation' : '任务委派');
@@ -427,7 +500,7 @@ describe('config files, export files, and CLI', () => {
     expect(runCli('init', ...args, '--level=L4', '--force').status).toBe(0);
     const result = runCli('compile', ...args, '--out', 'cli-output');
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain('6 export files');
+    expect(result.stdout).toContain('8 export files');
     expect(await readFile(join(scratch, 'cli-output', expectedPaths[1]), 'utf8')).toContain('**L4**');
   });
 

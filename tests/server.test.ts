@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDefaultConfig, applyDelegationPreset } from '../src/config/presets.js';
+import { type PresetRecord } from '../src/presets/index.js';
 import { startUiServer, type UiServerHandle } from '../src/server/index.js';
 
 describe('lorder ui HTTP server', () => {
@@ -36,6 +37,9 @@ describe('lorder ui HTTP server', () => {
       configPath,
       outDir,
       webDistDir,
+      presetsPath: 'test-presets.json',
+      machinePaths: { homeDir: join(dir, 'home'), lorderHome: join(dir, 'lorder home') },
+      hubScanUrl: null,
     });
     handles.push(handle);
     return { dir, configPath, outDir, handle };
@@ -88,7 +92,7 @@ describe('lorder ui HTTP server', () => {
     });
     expect(previewRes.status).toBe(200);
     const previewJson = (await previewRes.json()) as { files: Array<{ relativePath: string; content: string }> };
-    expect(previewJson.files).toHaveLength(6);
+    expect(previewJson.files).toHaveLength(8);
 
     const compileRes = await fetch(`${handle.url}/api/compile`, {
       method: 'POST',
@@ -97,7 +101,7 @@ describe('lorder ui HTTP server', () => {
     });
     expect(compileRes.status).toBe(200);
     const compileJson = (await compileRes.json()) as { files: Array<{ relativePath: string }> };
-    expect(compileJson.files).toHaveLength(6);
+    expect(compileJson.files).toHaveLength(8);
 
     const exportedAgents = await readFile(join(outDir, 'antigravity', 'rules', 'AGENTS.md'), 'utf8');
     expect(exportedAgents).toContain('my-custom-codex-model');
@@ -131,5 +135,79 @@ describe('lorder ui HTTP server', () => {
     expect(doctorJson.node.available).toBe(true);
     expect(doctorJson.workers).toHaveProperty('codex');
     expect(doctorJson.workers).toHaveProperty('claude-code');
+    expect(doctorJson.workers).toHaveProperty('antigravity');
+  });
+
+  it.each([
+    ['POST', '/api/presets'],
+    ['PUT', '/api/config'],
+    ['DELETE', '/api/presets/agy'],
+  ])('rejects a cross-origin %s to %s', async (method, path) => {
+    const { handle } = await createTestServer();
+    const res = await fetch(`${handle.url}${path}`, { method, headers: { Origin: 'https://evil.example' } });
+    expect(res.status).toBe(403);
+  });
+
+  it('stores and switches presets with live audits and rejects invalid mutations', async () => {
+    const { dir, handle } = await createTestServer();
+    const api = `${handle.url}/api/presets`;
+    const post = (path: string, body?: unknown) => fetch(`${api}${path}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: handle.url }, body: JSON.stringify(body),
+    });
+    const remove = (id: string) => fetch(`${api}/${id}`, { method: 'DELETE' });
+    expect(await (await fetch(api)).json()).toMatchObject({
+      activePresetId: null, presets: [], presetsPath: join(dir, 'test-presets.json'), audit: { activePresetId: null },
+    });
+
+    const agy: PresetRecord = {
+      id: 'agy', name: 'Antigravity first', description: '', updatedAt: new Date().toISOString(),
+      commander: { host: 'antigravity', model: 'gemini-4-neon-high', effort: 'high' },
+      activation: { antigravityPlugin: 'lorder', codexRole: 'worker' }, config: createDefaultConfig(),
+    };
+    const codex: PresetRecord = {
+      ...agy, id: 'codex', name: 'Codex first', commander: { host: 'codex', model: 'gpt-6.2-sol', effort: 'high' },
+      activation: { antigravityPlugin: 'disabled', codexRole: 'commander', codexConfigModel: 'gpt-6.2-sol' },
+      config: { ...createDefaultConfig(), defaultWorker: 'antigravity' },
+    };
+    expect((await post('', { ...agy, activation: { ...agy.activation, codexRole: 'commander' } })).status).toBe(400);
+    expect((await post('/missing/activate')).status).toBe(404);
+    expect((await Promise.all([post('', agy), post('', codex)])).map((res) => res.status)).toEqual([200, 200]);
+    expect((await (await fetch(api)).json()).presets).toHaveLength(2);
+    expect(await (await post('/codex/activate')).json()).toMatchObject({
+      activePresetId: 'codex', report: { presetId: 'codex' }, audit: { ok: true, checks: expect.any(Array) },
+      config: { defaultWorker: 'antigravity' },
+    });
+    expect((await post('', codex)).status).toBe(409);
+    expect((await post('/agy/overwrite', { config: agy.config })).status).toBe(409);
+    expect((await post('/codex/overwrite', { config: {} })).status).toBe(400);
+    const draft = structuredClone(codex.config);
+    draft.workers['claude-code'].enabled = !draft.workers['claude-code'].enabled;
+    await writeFile(join(dir, 'lorder.config.json'), JSON.stringify(draft));
+    expect((await (await fetch(api)).json()).audit.ok).toBe(false);
+    const updated = await (await post('/codex/overwrite', { config: draft, updatedAt: codex.updatedAt })).json();
+    expect((await post('/codex/overwrite', { config: codex.config, updatedAt: codex.updatedAt })).status).toBe(409);
+    expect(updated).toMatchObject({ audit: { ok: true }, store: { activePresetId: 'codex',
+      presets: [agy, { ...codex, config: draft, updatedAt: expect.any(String) }] } });
+    const manifest = join(dir, 'home', '.gemini', 'config', 'skills.json');
+    await mkdir(join(dir, 'home', '.gemini', 'config'), { recursive: true });
+    await writeFile(manifest, '{"include_only":["lorder-worker"]}');
+    const rollback = await post('/codex/overwrite', { config: codex.config, updatedAt: updated.store.presets[1].updatedAt });
+    expect(rollback.status).toBe(409);
+    expect(await rollback.json()).toMatchObject({ report: { rolledBack: true } });
+    expect((await (await fetch(api)).json()).presets).toEqual(updated.store.presets);
+    expect(JSON.parse(await readFile(join(dir, 'lorder home', 'active.config.json'), 'utf8'))).toEqual(draft);
+    await rm(manifest);
+    expect((await remove('codex')).status).toBe(409);
+    expect(await (await post('/agy/activate')).json()).toMatchObject({ activePresetId: 'agy', audit: { ok: true } });
+    expect(await (await remove('codex')).json()).toMatchObject({ deleted: true, store: { activePresetId: 'agy', presets: [agy] } });
+
+    const gemini = join(dir, 'home', '.gemini', 'config', 'config.json');
+    await mkdir(join(dir, 'home', '.gemini', 'config', 'plugins', 'codex-commander'), { recursive: true });
+    await writeFile(join(dir, 'home', '.gemini', 'config', 'plugins', 'codex-commander', 'plugin.json'), '{}');
+    await writeFile(gemini, JSON.stringify({ plugins: { 'codex-commander': { enabled: true }, lorder: { enabled: true } } }));
+    const audit = await (await fetch(`${api}/audit`)).json();
+    expect(audit).toMatchObject({ activePresetId: 'agy', ok: false });
+    expect(audit.checks.filter(({ ok }: { ok: boolean }) => !ok).map(({ id }: { id: string }) => id))
+      .toEqual(['antigravityPlugins', 'antiRecursion']);
   });
 });

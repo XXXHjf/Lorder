@@ -5,7 +5,7 @@ import {
   findExecutableInPath,
   isMissingPath,
   parseJsonLines,
-  processDiagnostics,
+  checkWorkerExit, errorMessage, diagnosticText,
   resolveConfiguredExecutable,
   spawnWithStdin,
 } from '../process.js';
@@ -67,18 +67,20 @@ export const codexAdapter: WorkerAdapter = {
     const { executable } = binary;
     const args = [
       'exec', ...(mode === 'resume' ? ['resume'] : []), '--json', '--skip-git-repo-check',
-      '-C', workdir, '-m', model,
+      // exec resume has no -C flag. The child process already starts in workdir.
+      ...(mode === 'resume' ? [] : ['-C', workdir]), '-m', model,
       '-c', 'model_reasoning_effort="' + effort + '"',
       '-c', 'service_tier="' + config.guardrails.serviceTier + '"',
       '-c', 'sandbox_mode="' + sandbox + '"',
       '-c', 'approval_policy="never"',
+      '-c', 'features.multi_agent=false', '-c', 'features.multi_agent_v2=false',
     ];
     if (config.guardrails.disableHeavyDesktopPlugins) {
       for (const plugin of config.workers.codex.disabledPlugins) {
         args.push('-c', 'plugins.' + JSON.stringify(plugin) + '.enabled=false');
       }
     }
-    if (mode === 'exec' && ctx.worktree) args.push('--worktree');
+    if (ctx.worktree) args.push('--worktree');
     if (mode === 'resume') args.push(ctx.sessionId!);
     args.push('-');
 
@@ -91,11 +93,14 @@ export const codexAdapter: WorkerAdapter = {
 
     const result = await spawnWithStdin({ executable, args, cwd: workdir, stdinText: ctx.prompt, env, timeoutMs });
     const { exitCode, stdout, stderr } = result;
-    if (exitCode !== 0) throw new Error('Codex exited with code ' + exitCode + '. ' + processDiagnostics(result));
+    checkWorkerExit<CodexEvent>('Codex', result, event =>
+      event.type === 'turn.failed' || event.type === 'error'
+        ? errorMessage(event.error) || errorMessage(event.message) : '');
 
     let sessionId = mode === 'resume' ? ctx.sessionId : null;
     let output = '';
     let completed = false;
+    let lastError = '';
     let usage: TokenUsage | null = null;
     for (const event of parseJsonLines<CodexEvent>(stdout, 'Codex')) {
       if (event.type === 'thread.started' && typeof event.thread_id === 'string') {
@@ -111,15 +116,22 @@ export const codexAdapter: WorkerAdapter = {
             outputTokens: event.usage.output_tokens,
           };
         }
-      } else if (event.type === 'turn.failed' || event.type === 'error') {
-        const message = typeof event.error === 'string' ? event.error : event.error?.message;
-        throw new Error('Codex reported ' + event.type + '. ' + (message ?? event.message ?? stderr.trim()));
+      } else if (event.type === 'turn.failed') {
+        const message = errorMessage(event.error) || event.message || lastError || diagnosticText(stderr);
+        throw new Error('Codex reported turn.failed. ' + message);
+      } else if (event.type === 'error') {
+        // A reconnect can recover. Require a fresh reply and completion after the interruption.
+        lastError = errorMessage(event.error) || event.message || 'Codex reported an error.';
+        output = '';
+        completed = false;
+        usage = null;
       }
     }
 
     if (!completed || !output.trim()) {
       const reason = completed ? 'an agent message' : 'a turn.completed event';
-      throw new Error('Codex finished without ' + reason + '. ' + stderr.trim());
+      const details = [lastError, diagnosticText(stderr)].filter(Boolean).join('\n');
+      throw new Error('Codex finished without ' + reason + '. ' + details);
     }
     return { worker: 'codex', mode, executable, model, effort, sandbox, sessionId, usage, output, exitCode, stderr };
   },

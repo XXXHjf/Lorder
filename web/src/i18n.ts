@@ -1,5 +1,6 @@
 import type {
   DelegationLevel,
+  DelegationStrategy,
   DomainKey,
   EffortLevel,
   HostTarget,
@@ -9,6 +10,8 @@ import type {
   ServiceTier,
   WorkerAdapterId,
 } from '../../src/config/schema.js';
+import type { PresetRecord } from '../../src/presets/index.js';
+import type { DoctorReport, ToolCheck } from '../../src/runner/types.js';
 
 export type UiLocale = 'en' | 'zh-CN';
 
@@ -29,11 +32,61 @@ export interface UiDictionary {
   navAriaLabel: string;
   sections: {
     delegation: string;
+    presets: string;
     workers: string;
     preview: string;
     doctor: string;
   };
+  presets: {
+    heading: string;
+    empty: string;
+    unavailable: string;
+    active: string;
+    activeStatus: (id: string) => string;
+    noActive: string;
+    apply: string;
+    delete: string;
+    replaceDraft: string;
+    auditHeading: string;
+    auditRefresh: string;
+    auditChecking: string;
+    auditUnavailable: string;
+    auditPassed: string;
+    auditFailed: string;
+    auditExpected: string;
+    auditObserved: string;
+    auditChecks: Partial<Record<string, string>>;
+    formHeading: string;
+    id: string;
+    idHint: string;
+    duplicateId: string;
+    overwrite: string;
+    overwritten: (name: string) => string;
+    name: string;
+    description: string;
+    commanderHost: string;
+    commanderModel: string;
+    commanderModelHint: string;
+    commanderEffort: string;
+    antigravityPlugin: string;
+    antigravityPlugins: Record<PresetRecord['activation']['antigravityPlugin'], string>;
+    codexRole: string;
+    codexRoles: Record<PresetRecord['activation']['codexRole'], string>;
+    codexConfigModel: string;
+    codexConfigEffort: string;
+    noOverride: string;
+    workerConflict: string;
+    save: string;
+    saved: (id: string) => string;
+    applied: (id: string) => string;
+    deleted: (id: string) => string;
+  };
   delegation: {
+    strategyHeading: string;
+    strategies: Record<DelegationStrategy, string>;
+    adaptiveLead: string;
+    strictShortcut: string;
+    adaptiveBrief: string;
     heading: string;
     lead: string;
     sliderLabel: string;
@@ -132,8 +185,8 @@ export interface UiDictionary {
     executableLabel: string;
     versionLabel: string;
     detailsLabel: string;
-    sources: Record<'localappdata' | 'path' | 'configured' | 'missing', string>;
-    toolNames: Record<'node' | 'git' | 'codex' | 'claude-code' | 'custom', string>;
+    sources: Record<ToolCheck['source'], string>;
+    toolNames: Record<'node' | 'git' | keyof DoctorReport['workers'], string>;
   };
   messages: {
     savedOk: string;
@@ -148,8 +201,8 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
     appSubtitle: 'Commander & Worker Delegation Console',
     projectNameLabel: 'Project name',
     uiLangLabel: 'Console language',
-    saveOnly: 'Save config',
-    saveAndCompile: 'Save & Compile',
+    saveOnly: 'Save project draft',
+    saveAndCompile: 'Save & compile draft',
     saving: 'Saving...',
     compiling: 'Compiling...',
     unsavedChanges: 'Unsaved changes',
@@ -160,16 +213,73 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
     navAriaLabel: 'Console sections',
     sections: {
       delegation: 'Delegation & Rules',
+      presets: 'Presets',
       workers: 'Workers & Guardrails',
-      preview: '3-Host Preview & Compile',
+      preview: '4-Host Preview & Compile',
       doctor: 'Environment Doctor',
     },
+    presets: {
+      heading: 'Saved presets',
+      empty: 'Save the current configuration to create your first preset.',
+      unavailable: 'Preset list unavailable.',
+      active: 'Active',
+      activeStatus: (id) => `Active preset: ${id}`,
+      noActive: 'No active preset',
+      apply: 'Apply preset',
+      delete: 'Delete',
+      replaceDraft: 'Applying a preset replaces your unsaved configuration changes.',
+      auditHeading: 'Machine audit',
+      auditRefresh: 'Re-run machine audit',
+      auditChecking: 'Checking...',
+      auditUnavailable: 'Machine audit unavailable.',
+      auditPassed: 'Passed',
+      auditFailed: 'Needs attention',
+      auditExpected: 'Expected',
+      auditObserved: 'Observed',
+      auditChecks: {
+        antigravityPlugins: 'Antigravity plugins',
+        codexConfig: 'Codex model settings',
+        codexAgentsMd: 'Codex AGENTS.md role',
+        lorderWorkerSkill: 'Lorder worker skill',
+        activeConfigSync: 'Active configuration sync',
+        antiRecursion: 'Delegation recursion',
+      },
+      formHeading: 'Save current configuration as a preset',
+      id: 'Preset ID',
+      idHint: 'Choose a new ID starting with a letter or number. Dots, underscores and hyphens are also allowed.',
+      duplicateId: 'ID already exists. Choose a new ID or use Overwrite preset to update and apply the active preset.',
+      overwrite: 'Overwrite preset',
+      overwritten: (name) => `Overwrote and applied preset “${name}”.`,
+      name: 'Preset name',
+      description: 'Description (optional)',
+      commanderHost: 'Commander host',
+      commanderModel: 'Commander model',
+      commanderModelHint: 'Leave model and effort blank to keep current settings. Explicit choices apply to Codex and are recorded for reference on other hosts.',
+      commanderEffort: 'Commander reasoning effort',
+      antigravityPlugin: 'Antigravity plugin',
+      antigravityPlugins: { lorder: 'Lorder', 'legacy-codex-commander': 'Legacy Codex Commander', disabled: 'Disabled' },
+      codexRole: 'Codex role',
+      codexRoles: { commander: 'Commander', worker: 'Worker', none: 'None' },
+      codexConfigModel: 'Codex model override (optional)',
+      codexConfigEffort: 'Codex reasoning effort override (optional)',
+      noOverride: 'Keep current setting',
+      workerConflict: 'Select a commander host that differs from the default worker.',
+      save: 'Save preset',
+      saved: (id) => `Saved preset ${id}.`,
+      applied: (id) => `Applied preset ${id}.`,
+      deleted: (id) => `Deleted preset ${id}.`,
+    },
     delegation: {
+      strategyHeading: 'Delegation strategy',
+      strategies: { adaptive: 'Adaptive', strict: 'Strict' },
+      adaptiveLead: 'Handle simple tasks directly. Delegate complex, parallelizable or long-running work. Domains and file or line counts do not trigger delegation or review. Critical changes can trigger an independent read-only review.',
+      strictShortcut: 'Choose a preset below to switch to strict mode. The saved level is inactive.',
+      adaptiveBrief: 'Cover all five points in the brief without requiring separate sections',
       heading: 'Delegation Balance & Guardrails',
       lead: 'Move the 4-level slider to balance Commander focus against Worker execution, or adjust any domain or threshold directly.',
       sliderLabel: 'Delegation preset level',
       customBadge: 'Custom',
-      presetActiveBadge: 'Preset active',
+      presetActiveBadge: 'Strict presets',
       splitTitle: 'Estimated domain split',
       commanderShare: 'Commander',
       workerShare: 'Worker',
@@ -260,7 +370,7 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
         },
       },
       review: {
-        enabled: 'Require read-only review before delivery',
+        enabled: 'Enable automatic read-only review before delivery',
         minFilesChanged: 'Trigger at files changed',
         minNetLinesChanged: 'Trigger at net lines changed',
         requireOnCriticalPaths: 'Always review concurrency, I/O, process, and auth/security paths',
@@ -277,7 +387,7 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
     },
     workers: {
       heading: 'Workers, Models & Guardrails',
-      lead: 'Choose mainstream model presets or enter any custom model identifier for Codex, Claude Code, and custom CLI adapters.',
+      lead: 'Choose a model preset or enter a model ID for Codex, Claude Code, Antigravity, or a custom CLI.',
       defaultWorkerLabel: 'Default active worker',
       enabledLabel: 'Adapter enabled',
       defaultModelLabel: 'Default model',
@@ -302,6 +412,7 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
       workerNames: {
         codex: 'OpenAI Codex CLI',
         'claude-code': 'Claude Code CLI',
+        antigravity: 'Antigravity CLI (agy)',
         custom: 'Custom Local CLI',
       },
       efforts: {
@@ -317,8 +428,8 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
       },
     },
     preview: {
-      heading: '3-Host Export Preview & Compiler',
-      lead: 'Inspect deterministic outputs for Antigravity, Claude Code, and Cursor in real time, then save and write them to disk.',
+      heading: '4-Host Export Preview & Compiler',
+      lead: 'Preview rules for Antigravity, Codex, Claude Code, and Cursor before writing them to disk.',
       ruleLanguageLabel: 'Exported rule language',
       ruleLanguages: {
         en: 'English (en)',
@@ -328,10 +439,11 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
       hostTablistLabel: 'Compiled host targets',
       hosts: {
         antigravity: 'Antigravity',
+        codex: 'Codex',
         'claude-code': 'Claude Code',
         cursor: 'Cursor',
       },
-      compileNow: 'Save & Compile to Disk',
+      compileNow: 'Save & compile project draft',
       lastWrittenTitle: 'Latest compiled files',
       emptyPreview: 'Enable at least one export host to preview generated rules.',
       bytesUnit: 'bytes',
@@ -351,6 +463,7 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
       detailsLabel: 'Details',
       sources: {
         localappdata: 'LocalAppData',
+        home: 'Home directory',
         path: 'PATH',
         configured: 'Configured',
         missing: 'Missing',
@@ -360,12 +473,13 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
         git: 'Git',
         codex: 'Codex CLI',
         'claude-code': 'Claude Code CLI',
+        antigravity: 'Antigravity CLI (agy)',
         custom: 'Custom Worker CLI',
       },
     },
     messages: {
-      savedOk: 'Configuration saved to disk.',
-      compiledOk: 'Saved configuration and compiled host exports.',
+      savedOk: 'Project draft saved. Changes have not been applied to the preset.',
+      compiledOk: 'Project draft saved and compiled. Changes have not been applied to the preset. Files exported',
       doctorFailed: 'Failed to load environment diagnostics.',
     },
   },
@@ -374,8 +488,8 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
     appSubtitle: '主控与工兵协同控制台',
     projectNameLabel: '项目名称',
     uiLangLabel: '界面语言',
-    saveOnly: '仅保存配置',
-    saveAndCompile: '保存并编译导出',
+    saveOnly: '保存项目草稿',
+    saveAndCompile: '保存并编译草稿',
     saving: '保存中...',
     compiling: '编译中...',
     unsavedChanges: '有未保存改动',
@@ -385,17 +499,74 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
     loadingText: '正在加载 Lorder 工作区配置...',
     navAriaLabel: '控制台模块导航',
     sections: {
-      delegation: '委派滑块与规约',
+      delegation: '委派与规则',
+      presets: '预设',
       workers: '工兵、模型与护栏',
-      preview: '三宿主预览与编译',
+      preview: '多宿主预览与编译',
       doctor: '本地环境体检',
     },
+    presets: {
+      heading: '已保存的预设',
+      empty: '将当前配置保存为第一个预设。',
+      unavailable: '暂时无法读取预设列表。',
+      active: '已激活',
+      activeStatus: (id) => `当前预设：${id}`,
+      noActive: '未选择预设',
+      apply: '切换并应用',
+      delete: '删除',
+      replaceDraft: '应用预设会覆盖尚未保存的配置改动。',
+      auditHeading: '本机自检',
+      auditRefresh: '重新检查本机配置',
+      auditChecking: '检查中…',
+      auditUnavailable: '暂时无法读取本机自检结果。',
+      auditPassed: '通过',
+      auditFailed: '需处理',
+      auditExpected: '预期',
+      auditObserved: '实测',
+      auditChecks: {
+        antigravityPlugins: 'Antigravity 插件',
+        codexConfig: 'Codex 模型配置',
+        codexAgentsMd: 'Codex AGENTS.md 角色',
+        lorderWorkerSkill: 'Lorder 工兵 Skill',
+        activeConfigSync: '生效配置同步',
+        antiRecursion: '委派递归检查',
+      },
+      formHeading: '将当前配置保存为预设',
+      id: '预设 ID',
+      idHint: '请填写新 ID，以字母或数字开头，可包含点、下划线和连字符。',
+      duplicateId: 'ID 已存在。请换用新 ID，或点击「覆盖预设」更新并应用当前激活的预设。',
+      overwrite: '覆盖预设',
+      overwritten: (name) => `已覆盖并应用预设「${name}」。`,
+      name: '预设名称',
+      description: '说明（可选）',
+      commanderHost: '主控宿主',
+      commanderModel: '主控模型',
+      commanderModelHint: '模型和思考深度留空时沿用本机设置。主控为 Codex 时，填写的值会随预设切换。其他主控仅记录所选值。',
+      commanderEffort: '主控思考深度',
+      antigravityPlugin: 'Antigravity 插件',
+      antigravityPlugins: { lorder: 'Lorder', 'legacy-codex-commander': '旧版 Codex Commander', disabled: '禁用' },
+      codexRole: 'Codex 角色',
+      codexRoles: { commander: '主控', worker: '工兵', none: '无' },
+      codexConfigModel: 'Codex 模型覆盖（可选）',
+      codexConfigEffort: 'Codex 思考深度覆盖（可选）',
+      noOverride: '沿用本机设置',
+      workerConflict: '请选择与默认工兵不同的主控宿主。',
+      save: '保存预设',
+      saved: (id) => `已保存预设 ${id}。`,
+      applied: (id) => `已应用预设 ${id}。`,
+      deleted: (id) => `已删除预设 ${id}。`,
+    },
     delegation: {
+      strategyHeading: '委派策略',
+      strategies: { adaptive: '按任务性质', strict: '严格模式' },
+      adaptiveLead: '简单任务直接完成，复杂、可并行或长耗时任务交给工兵。任务领域、行数和文件数不触发委派或审查。关键路径可触发独立只读审查。',
+      strictShortcut: '已保存的档位当前不生效。选择下方档位会切换到严格模式。',
+      adaptiveBrief: '任务说明涵盖目标、背景、范围与约束、交付物和验证方式，无需分段',
       heading: '委派比例滑块与防偏科阈值',
       lead: '拖动 4 档滑块一键调整主控与工兵分工比例，或微调任意任务域和阈值自动进入 Custom 自定义模式。',
       sliderLabel: '工兵委派档位',
       customBadge: 'Custom（自定义）',
-      presetActiveBadge: '预设已对齐',
+      presetActiveBadge: '严格模式预设',
       splitTitle: '任务域委派分布',
       commanderShare: '主控负责',
       workerShare: '工兵执行',
@@ -503,7 +674,7 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
     },
     workers: {
       heading: '工兵适配器、模型与防烧钱护栏',
-      lead: '为 Codex、Claude Code 与自定义本地 CLI 选用主流模型预设，或直接手填任意自定义模型名。',
+      lead: '为 Codex、Claude Code、Antigravity 或自定义 CLI 选择模型预设，也可以直接输入模型 ID。',
       defaultWorkerLabel: '默认主工兵',
       enabledLabel: '启用此工兵',
       defaultModelLabel: '日常默认模型',
@@ -528,6 +699,7 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
       workerNames: {
         codex: 'OpenAI Codex CLI',
         'claude-code': 'Claude Code CLI',
+        antigravity: 'Antigravity CLI (agy)',
         custom: '自定义本地 CLI',
       },
       efforts: {
@@ -543,8 +715,8 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
       },
     },
     preview: {
-      heading: '三宿主规则实时预览与一键编译',
-      lead: '即时查看 Antigravity、Claude Code 与 Cursor 的编译产物，确认无误后一键落盘。',
+      heading: '多宿主规则预览与编译',
+      lead: '预览 Antigravity、Codex、Claude Code 与 Cursor 的规则，确认后写入磁盘。',
       ruleLanguageLabel: '导出规则语言',
       ruleLanguages: {
         en: 'English (en)',
@@ -554,10 +726,11 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
       hostTablistLabel: '编译目标宿主',
       hosts: {
         antigravity: 'Antigravity',
+        codex: 'Codex',
         'claude-code': 'Claude Code',
         cursor: 'Cursor',
       },
-      compileNow: '保存并编译导出',
+      compileNow: '保存并编译项目草稿',
       lastWrittenTitle: '最近一次落盘产物',
       emptyPreview: '请至少选择一个导出宿主以预览编译结果。',
       bytesUnit: '字节',
@@ -577,6 +750,7 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
       detailsLabel: '详情',
       sources: {
         localappdata: 'LocalAppData',
+        home: '用户主目录',
         path: 'PATH',
         configured: '配置指定',
         missing: '未找到',
@@ -586,12 +760,13 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
         git: 'Git',
         codex: 'Codex CLI',
         'claude-code': 'Claude Code CLI',
+        antigravity: 'Antigravity CLI (agy)',
         custom: '自定义工兵 CLI',
       },
     },
     messages: {
-      savedOk: '配置已保存到磁盘。',
-      compiledOk: '已保存配置并完成三宿主规则编译导出。',
+      savedOk: '项目草稿已保存，改动尚未应用到预设。',
+      compiledOk: '项目草稿已保存并编译，改动尚未应用到预设。导出文件数',
       doctorFailed: '加载环境体检信息失败。',
     },
   },

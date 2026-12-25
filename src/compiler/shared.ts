@@ -12,6 +12,10 @@ export type CompiledFile = { host: HostTarget; relativePath: string; content: st
 export type WrittenExportFile = { host: HostTarget; relativePath: string; absolutePath: string; bytes: number };
 
 type Translation = [en: string, zhCN: string];
+const parallelEdits: Translation = [
+  '- For parallel edits in the same repo, use separate directories (Codex: --mode exec --worktree). Otherwise serialize edits.',
+  '- 同仓库并行编辑须隔离工作目录，Codex 用 --mode exec --worktree。无法隔离时串行编辑。',
+];
 
 const domainLabels: Record<DomainKey, Translation> = {
   backendAndAlgorithms: ['Backend and algorithms', '后端与算法'],
@@ -53,7 +57,50 @@ export function compiledFile(host: HostTarget, path: string, content: string): C
   };
 }
 
+function adaptiveBrief(config: LorderConfig): string {
+  const t = translator(config.ruleLanguage);
+  return config.contracts.requireFivePartBrief
+    ? t('Cover the objective, context, scope and constraints, deliverable, and verification in plain language. No separate sections are required.',
+      '用自然语言交代目标、背景、范围与约束、交付物和验证方式，五要素无需分段。')
+    : t('Keep the brief concise and specify the scope and expected result.', '简要说明任务范围和预期结果。');
+}
+
+function renderAdaptiveRules(config: LorderConfig): string {
+  const t = translator(config.ruleLanguage);
+  const { defaultWorker, workers, contracts, guardrails, review } = config;
+  const worker = workers[defaultWorker];
+  const defaults = `\`${defaultWorker}\` · ${ruleValue(worker.defaultModel)} / \`${worker.defaultEffort}\` · \`${guardrails.serviceTier}\``;
+  const enabledContracts = (Object.keys(contractRules) as (keyof typeof contractRules)[])
+    .filter((key) => key !== 'requireFivePartBrief' && contracts[key])
+    .map((key) => t(...contractRules[key]));
+
+  return [
+    t('# Lorder delegation rules', '# Lorder 委派规则'),
+    '',
+    t(`Project ${ruleValue(config.projectName)} · Adaptive delegation`, `项目 ${ruleValue(config.projectName)} · 按任务性质派工`),
+    '',
+    t('- Handle simple, well-defined tasks directly. Delegate complex, parallelizable or long-running work. The commander verifies the result. Line and file counts never force delegation or review.',
+      '- 简单明确的任务由主控直接完成。复杂、可并行或长耗时任务交给工兵，主控验收。行数和文件数不强制触发委派或审查。'),
+    review.enabled && review.requireOnCriticalPaths
+      ? t(`- Before delivery, get an independent read-only review of critical changes (concurrency, I/O, subprocesses, permissions) from a worker who did not implement them. Maximum rounds: ${review.maxRounds}.`,
+        `- 涉及并发、文件 I/O、子进程、权限等关键路径时，交付前由未参与实现的工兵独立只读审查，最多 ${review.maxRounds} 轮。`)
+      : t('- Automatic critical-path review is disabled.', '- 已停用关键路径自动审查。'),
+    t('- Review plans only when explicitly requested by the user. Workers must not delegate further.',
+      '- 仅在用户明确要求时复核计划。工兵不得再次派工。'),
+    t(`- Defaults (worker, model, effort, tier) · ${defaults}. Honor the requested worker, model, effort and permissions. Report conflicts without switching models or expanding access.`,
+      `- 默认工兵、模型、思考强度和服务档位为 ${defaults}。遵守用户指定的工兵、模型、思考强度和权限。遇到冲突先说明，不擅自换模型或扩大权限。`),
+    t(`- ${adaptiveBrief(config)} With \`lorder run\`, use \`--prompt\` for short tasks and \`--prompt-file\` only for long briefs. Use \`--mode inspect\` or \`--mode review\` for read-only work.`,
+      `- ${adaptiveBrief(config)}调用 \`lorder run\` 时，短任务用 \`--prompt\`，长任务单才用 \`--prompt-file\`。只读排查用 \`--mode inspect\`，只读审查用 \`--mode review\`。`),
+    guardrails.worktreeIsolation && t(...parallelEdits),
+    guardrails.disableHeavyDesktopPlugins && t('- Disable heavy desktop plugins for workers.', '- 工兵禁用重型桌面插件。'),
+    guardrails.forbidEscalationXhigh && t('- Cap escalation effort at \`high\`.', '- 升级时思考强度最高为 \`high\`。'),
+    ...enabledContracts.map((rule) => t(`- ${rule}.`, `- ${rule}。`)),
+  ].filter((line) => line !== false).join('\n');
+}
+
 export function renderRules(config: LorderConfig): string {
+  if (config.delegation.strategy === 'adaptive') return renderAdaptiveRules(config);
+
   const t = translator(config.ruleLanguage);
   const { delegation: { level, domains, thresholds }, review, contracts, guardrails, workers } = config;
   const status = (enabled: boolean) => enabled ? t('enabled', '启用') : t('disabled', '停用');
@@ -85,6 +132,10 @@ export function renderRules(config: LorderConfig): string {
       `- 排查摘要最多 ${thresholds.inspectMaxSummaryLines} 行。`),
     t(`- Hand off a failed direct edit after at most ${thresholds.maxRetryAttemptsBeforeHandoff} retries.`,
       `- 直接修改失败后最多重试 ${thresholds.maxRetryAttemptsBeforeHandoff} 次，然后交给工兵。`),
+    t('- Batch related small changes into one worker brief whenever possible to avoid repeated cold starts.',
+      '- 多个相关小改动尽量合并为一张任务单一次派发，避免反复冷启动。'),
+    t('- Reuse the same worker session for follow-ups on the same task (`--mode resume --session <id>`, adding `--resume-write` when moving from `inspect` to edits). Start a fresh session for independent `review`, unrelated modules, parallel work, or a stalled session.',
+      '- 同一任务线的后续操作默认复用原会话（`--mode resume --session <id>`；`inspect` 转为写入时加 `--resume-write`）。独立 `review`、跨无关模块、并行任务或跑偏重来时必须新开会话。'),
     '',
     t('## Pre-delivery review', '## 交付前审查'),
     '',
@@ -115,7 +166,7 @@ export function renderRules(config: LorderConfig): string {
     t(`- Codex plugins covered by this restriction (${pluginList || 'none'}).`,
       `- 此约束涵盖的 Codex 插件（${pluginList || '无'}）。`),
     guardrails.worktreeIsolation
-      ? t('- Use an isolated Git worktree for worker edits.', '- 工兵在独立的 Git 工作树中编辑。')
+      ? t(...parallelEdits)
       : t('- Workers may edit in the current worktree.', '- 工兵可以在当前工作树中编辑。'),
     guardrails.forbidEscalationXhigh
       ? t('- Cap escalation effort at `high`.', '- 升级时思考强度最高为 `high`。')
@@ -138,12 +189,12 @@ export function ruleDescription(language: RuleLanguage): string {
   return translator(language)('Lorder rules for delegation, worker tasks, and review.', 'Lorder 的任务委派、工兵执行和审查规则。');
 }
 
-export function renderWorkerSkill(config: LorderConfig): string {
+export function renderWorkerSkill(config: LorderConfig, { invokePrefix = 'lorder run' }: { invokePrefix?: string } = {}): string {
   const t = translator(config.ruleLanguage);
   const description = t('Prepare a worker brief and invoke Lorder for implementation, inspection, or review.',
     '编写工兵任务单，并通过 Lorder 执行修改、排查或审查。');
 
-  return [
+  const header = [
     '---',
     'name: lorder-worker',
     `description: ${JSON.stringify(description)}`,
@@ -151,6 +202,33 @@ export function renderWorkerSkill(config: LorderConfig): string {
     '',
     t('# Lorder worker', '# Lorder 工兵'),
     '',
+    ...(config.guardrails.worktreeIsolation ? [t(...parallelEdits), ''] : []),
+  ];
+
+  if (config.delegation.strategy === 'adaptive') {
+    return [
+      ...header,
+      t('Only the commander invokes workers. Workers must not delegate further. Respect the requested worker, model and permissions.',
+        '仅主控调用工兵，工兵不得再次派工。遵守指定的工兵、模型和权限。'),
+      '',
+      adaptiveBrief(config),
+      t('Use `--prompt` for short tasks. Only long briefs need `--prompt-file`. Choose one.',
+        '短任务直接用 `--prompt`，长任务单才用 `--prompt-file`，两者选一。'),
+      '',
+      '```sh',
+      `${invokePrefix} --mode exec --workdir "." --prompt "${t('Task and acceptance criteria', '任务和验收要求')}"`,
+      `${invokePrefix} --mode exec --workdir "." --prompt-file "brief.md"`,
+      '```',
+      '',
+      t('- Use `--mode inspect --prompt "..."` for read-only investigation and `--mode review` for independent read-only review of changes. Review plans only on explicit request.',
+        '- 只读排查用 `--mode inspect --prompt "..."`，独立只读审查改动用 `--mode review`。仅在用户明确要求时复核计划。'),
+      t('- Continue with the same worker using `--mode resume --session <id> --prompt "..."`. Access is inherited and defaults to read-only for unknown sessions. Add `--resume-write` only with explicit authorization to enable writes.',
+        '- 同一工兵用 `--mode resume --session <id> --prompt "..."` 续跑，继承原权限。未知会话默认只读，仅在明确授权转为可写时添加 `--resume-write`。'),
+    ].join('\n');
+  }
+
+  return [
+    ...header,
     t('## Five-part brief', '## 五要素任务单'),
     '',
     config.contracts.requireFivePartBrief
@@ -168,14 +246,17 @@ export function renderWorkerSkill(config: LorderConfig): string {
     '',
     t('## Invoke the worker', '## 调用工兵'),
     '',
-    t('From the project directory, save the brief to `brief.md` and run the command using the default worker.',
-      '在项目目录下将任务单保存为 `brief.md`，然后运行命令调用默认工兵。'),
+    t('Batch related small changes into one brief when possible. Use `--prompt` for short tasks, or save longer briefs to `brief.md` and pass `--prompt-file "brief.md"`.',
+      '多个相关小改动尽量打包为一张任务单一次派发。短任务直接用 `--prompt`，长任务单保存为 `brief.md` 后传 `--prompt-file "brief.md"`。'),
     '',
     '```sh',
-    'lorder run --mode exec --workdir "." --prompt-file "brief.md"',
+    `${invokePrefix} --mode exec --workdir "." --prompt "${t('Task and acceptance criteria', '任务和验收要求')}"`,
+    `${invokePrefix} --mode exec --workdir "." --prompt-file "brief.md"`,
     '```',
     '',
-    t('Use `inspect` for read-only investigation and `review` for a read-only check of changes. To continue a session, use `--mode resume --session-id <id>` with the session ID from the previous run.',
-      '只读排查使用 `inspect`，只读检查改动使用 `review`。继续已有会话时，使用 `--mode resume --session-id <id>` 并填入上一次运行返回的会话 ID。'),
+    t('- Use `--mode inspect` for read-only investigation and `--mode review` for an independent read-only check of changes (always a fresh session, never resuming the implementer).',
+      '- 只读排查用 `--mode inspect`，独立只读改动审查用 `--mode review`（审查必须新开会话，不要复用刚写代码的会话）。'),
+    t('- Reuse the previous session for same-task follow-ups with `--mode resume --session <id> --prompt "..."`. Access is inherited; add `--resume-write` when escalating an `inspect` session to edits. Start a fresh session for unrelated modules, parallel work, or a stalled session (at least 2 failed retries).',
+      '- 同一任务线的返工、追改或 `inspect` 转写入，复用原会话 `--mode resume --session <id> --prompt "..."`（自动继承原权限；`inspect` 转为写入时加 `--resume-write`）。跨无关模块、并行任务或返工 ≥2 轮跑偏时必须新开会话。'),
   ].join('\n');
 }

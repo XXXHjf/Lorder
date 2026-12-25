@@ -1,10 +1,11 @@
 {
   "schemaVersion": 1,
   "projectName": "lorder-project",
-  "ruleLanguage": "en",
+  "ruleLanguage": "zh-CN",
   "defaultWorker": "codex",
   "delegation": {
-    "level": "L2",
+    "strategy": "strict",
+    "level": "custom",
     "domains": {
       "backendAndAlgorithms": "worker",
       "frontendLogicAndState": "worker",
@@ -14,16 +15,16 @@
       "remoteAndLongBatch": "worker"
     },
     "thresholds": {
-      "maxDirectEditLines": 20,
-      "inspectTriggerFiles": 3,
-      "inspectMaxSummaryLines": 30,
+      "maxDirectEditLines": 60,
+      "inspectTriggerFiles": 6,
+      "inspectMaxSummaryLines": 50,
       "maxRetryAttemptsBeforeHandoff": 1
     }
   },
   "review": {
     "enabled": true,
-    "minFilesChanged": 2,
-    "minNetLinesChanged": 51,
+    "minFilesChanged": 4,
+    "minNetLinesChanged": 150,
     "requireOnCriticalPaths": true,
     "maxRounds": 1
   },
@@ -45,24 +46,33 @@
     "codex": {
       "enabled": true,
       "binaryPath": "",
-      "defaultModel": "gpt-5.3-codex",
+      "defaultModel": "gpt-6.2-sol",
       "defaultEffort": "xhigh",
-      "escalationModel": "gpt-5.4",
+      "escalationModel": "gpt-6.3-astra",
       "escalationEffort": "high",
       "disabledPlugins": [
         "computer-use@openai-bundled",
         "unified-computer-use@openai-bundled",
         "browser@openai-bundled",
-        "visualize@openai-bundled"
+        "visualize@openai-bundled",
+        "chrome@openai-bundled"
       ]
     },
     "claude-code": {
-      "enabled": true,
+      "enabled": false,
       "binaryPath": "",
       "defaultModel": "claude-sonnet-4-6",
       "defaultEffort": "high",
       "escalationModel": "claude-opus-4-6",
       "escalationEffort": "high"
+    },
+    "antigravity": {
+      "enabled": true,
+      "binaryPath": "",
+      "defaultModel": "gemini-4-neon-high",
+      "defaultEffort": "high",
+      "escalationModel": "gemini-4-neon-xhigh",
+      "escalationEffort": "xhigh"
     },
     "custom": {
       "enabled": false,
@@ -84,6 +94,7 @@
     "outDir": "./dist/exports",
     "hosts": [
       "antigravity",
+      "codex",
       "claude-code",
       "cursor"
     ]

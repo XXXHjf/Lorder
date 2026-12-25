@@ -1,4 +1,6 @@
-import { findExecutableInPath, parseJsonLines, processDiagnostics, resolveConfiguredExecutable, spawnWithStdin } from '../process.js';
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { findExecutableInPath, isMissingPath, parseJsonLines, checkWorkerExit, errorMessage, diagnosticText, resolveConfiguredExecutable, spawnWithStdin } from '../process.js';
 import type { TokenUsage, WorkerAdapter } from '../types.js';
 
 interface ClaudeUsage {
@@ -8,6 +10,7 @@ interface ClaudeUsage {
 }
 
 interface ClaudeEvent {
+  error?: unknown;
   type?: string;
   subtype?: string;
   session_id?: string;
@@ -21,9 +24,14 @@ interface ClaudeEvent {
   };
 }
 
+function claudeFailure(event: ClaudeEvent) {
+  return errorMessage(event.result) || event.errors?.map(errorMessage).filter(Boolean).join('\n')
+    || errorMessage(event.error) || errorMessage(event.subtype);
+}
+
 export async function resolveClaudeBinary(configuredPath?: string, env = process.env): Promise<{
   executable: string;
-  source: 'configured' | 'path';
+  source: 'configured' | 'path' | 'localappdata';
 } | null> {
   const configured = configuredPath?.trim();
   if (configured) {
@@ -31,7 +39,19 @@ export async function resolveClaudeBinary(configuredPath?: string, env = process
     return executable ? { executable, source: 'configured' } : null;
   }
   const executable = await findExecutableInPath('claude', env);
-  return executable ? { executable, source: 'path' } : null;
+  if (executable) return { executable, source: 'path' };
+  if (process.platform !== 'win32' || !env.LOCALAPPDATA) return null;
+  const root = join(env.LOCALAPPDATA, 'Claude-3p', 'claude-code');
+  const versions = await readdir(root).catch((error: unknown) => {
+    if (isMissingPath(error)) return [];
+    throw error;
+  });
+  for (const version of versions.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))) {
+    if (!/^\d+\.\d+\.\d+$/.test(version)) continue;
+    const candidate = await resolveConfiguredExecutable(join(root, version, 'claude.exe'), env);
+    if (candidate) return { executable: candidate, source: 'localappdata' };
+  }
+  return null;
 }
 
 export const claudeCodeAdapter: WorkerAdapter = {
@@ -46,24 +66,23 @@ export const claudeCodeAdapter: WorkerAdapter = {
 
     const { executable } = binary;
     const isReadOnly = sandbox === 'read-only';
-    const args = ['-p', '--output-format', 'stream-json', '--verbose', '--model', model];
+    const args = ['-p', '--output-format', 'stream-json', '--verbose', '--model', model, '--effort', effort];
     if (mode === 'resume') args.push('--resume', ctx.sessionId!);
-    args.push(
-      '--permission-mode', isReadOnly ? 'plan' : 'acceptEdits',
-      '--allowedTools', isReadOnly ? 'Read,Grep,Glob,LS' : 'Read,Edit,Write,Bash,Grep,Glob,LS',
-    );
+    if (isReadOnly) args.push('--permission-mode', 'plan', '--tools', 'Read,Grep,Glob');
+    else args.push('--permission-mode', 'acceptEdits', '--allowedTools', 'Read,Edit,Write,Bash,Grep,Glob,LS', '--disallowedTools', 'Agent,Task');
 
     const result = await spawnWithStdin({ executable, args, cwd: workdir, stdinText: ctx.prompt, env, timeoutMs });
     const { exitCode, stdout, stderr } = result;
-    if (exitCode !== 0) throw new Error('Claude Code exited with code ' + exitCode + '. ' + processDiagnostics(result));
+    checkWorkerExit<ClaudeEvent>('Claude Code', result, event =>
+      event.type === 'result' && event.is_error ? claudeFailure(event) : event.type === 'error' ? errorMessage(event.error) : '');
 
     let sessionId = mode === 'resume' ? ctx.sessionId : null;
     let resultText: string | undefined;
     let usage: TokenUsage | null = null;
     const assistantText: string[] = [];
     for (const event of parseJsonLines<ClaudeEvent>(stdout, 'Claude Code')) {
-      if (event.is_error === true) {
-        const message = event.result || event.errors?.join('\n') || stderr.trim() || event.subtype || 'Unknown error.';
+      if (event.type === 'error' || (event.type === 'result' && event.is_error === true)) {
+        const message = claudeFailure(event) || diagnosticText(stderr) || 'Unknown error.';
         throw new Error('Claude Code reported an error. ' + message);
       }
       if (typeof event.session_id === 'string') sessionId = event.session_id;
@@ -84,7 +103,7 @@ export const claudeCodeAdapter: WorkerAdapter = {
     }
 
     if (resultText === undefined && assistantText.length === 0) {
-      throw new Error('Claude Code did not return a result or assistant text. ' + stderr.trim());
+      throw new Error('Claude Code did not return a result or assistant text. ' + diagnosticText(stderr));
     }
     const output = resultText || assistantText.join('\n');
     return { worker: 'claude-code', mode, executable, model, effort, sandbox, sessionId, usage, output, exitCode, stderr };

@@ -1,4 +1,4 @@
-import { processDiagnostics, resolveConfiguredExecutable, spawnWithStdin } from '../process.js';
+import { checkWorkerExit, errorMessage, resolveConfiguredExecutable, spawnWithStdin } from '../process.js';
 import type { TokenUsage, WorkerAdapter } from '../types.js';
 
 interface CustomOutput {
@@ -35,6 +35,8 @@ export const customAdapter: WorkerAdapter = {
     const args = worker.argsTemplate.map((argument) =>
       argument.replace(/\{\{(mode|workdir|model|effort|sessionId|sandbox)\}\}/g, (_match, key: string) => substitutions[key]));
     Object.assign(env, {
+      LORDER_WORKER: ctx.env.LORDER_WORKER,
+      LORDER_WORKER_INSTRUCTIONS: ctx.env.LORDER_WORKER_INSTRUCTIONS,
       LORDER_MODE: mode,
       LORDER_WORKDIR: workdir,
       LORDER_MODEL: model,
@@ -45,7 +47,11 @@ export const customAdapter: WorkerAdapter = {
 
     const result = await spawnWithStdin({ executable, args, cwd: workdir, stdinText: ctx.prompt, env, timeoutMs });
     const { exitCode, stdout, stderr } = result;
-    if (exitCode !== 0) throw new Error('Custom worker exited with code ' + exitCode + '. ' + processDiagnostics(result));
+    checkWorkerExit<{ error?: unknown; type?: string; event?: string }>('Custom worker', result, event => {
+      const kind = event.type ?? event.event;
+      return kind === 'error' || kind === 'result' || (!kind && Object.keys(event).length === 1)
+        ? errorMessage(event.error) : '';
+    });
 
     const text = stdout.trim();
     const structured = readStructuredOutput(text);

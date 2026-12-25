@@ -153,8 +153,61 @@ export async function spawnWithStdin(options: SpawnOptions): Promise<ProcessResu
   });
 }
 
+const diagnosticLimit = 2000;
+
+export function limitDiagnostic(text: string): string {
+  if (text.length <= diagnosticLimit) return text;
+  const separator = '\n…\n';
+  const tail = 600;
+  return text.slice(0, diagnosticLimit - tail - separator.length) + separator + text.slice(-tail);
+}
+
+export function errorMessage(error: unknown): string {
+  if (typeof error === 'string') return error;
+  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') return error.message;
+  return '';
+}
+
+// Structured streams contain tool calls and intermediate replies. Only the
+// adapter knows which fields of a terminal event are safe to report.
+export function diagnosticText(text: string): string {
+  const priority = /quota|usage limit|rate[ _-]?limit|unauthori[sz]ed|authentication|login|timed? out|timeout|额度|超时|认证|登录/i;
+  const lines = text.split(/\r?\n/).map(line => line.trim()).filter(line =>
+    line && !/^[{[\]}"']|^(tool|command|step|trace|debug)\b/i.test(line)
+    && (priority.test(line) || /\b(error|fatal|failure|failed|denied|invalid|cannot|unable|stderr)\b|错误|失败|拒绝|无法/i.test(line)));
+  const important = lines.filter(line => priority.test(line));
+  return limitDiagnostic((important.length ? important : lines.slice(-4)).join('\n'));
+}
+
 export function processDiagnostics({ stdout, stderr }: ProcessResult): string {
-  return [stderr.trim(), stdout.trim()].filter(Boolean).join('\n');
+  return limitDiagnostic([stderr.trim(), stdout.trim()].filter(Boolean).join('\n'));
+}
+
+export function checkWorkerExit<T>(worker: string, result: ProcessResult, failure: (event: T) => string) {
+  if (result.exitCode === 0) return;
+  const lines = result.stdout.split(/\r?\n/);
+  let detail = '';
+  let structured = false;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i].trim();
+    if (!line.startsWith('{') && !line.startsWith('[')) continue;
+    structured = true;
+    let event: T;
+    try {
+      event = JSON.parse(line);
+    } catch (error) {
+      // A worker can die midway through its last JSON line.
+      if (error instanceof SyntaxError) continue;
+      throw error;
+    }
+    detail = failure(event);
+    if (detail) break;
+  }
+  if (!detail) {
+    const plain = structured ? '' : diagnosticText(result.stdout);
+    detail = [diagnosticText(result.stderr), plain].filter(Boolean).join('\n') || 'No terminal error message.';
+  }
+  throw new Error(limitDiagnostic(worker + ' exited with code ' + result.exitCode + '. ' + detail));
 }
 
 export function parseJsonLines<T extends object>(stdout: string, worker: string): T[] {

@@ -4,6 +4,7 @@
   "ruleLanguage": "en",
   "defaultWorker": "codex",
   "delegation": {
+    "strategy": "adaptive",
     "level": "L2",
     "domains": {
       "backendAndAlgorithms": "worker",
@@ -45,9 +46,9 @@
     "codex": {
       "enabled": true,
       "binaryPath": "",
-      "defaultModel": "gpt-5.3-codex",
+      "defaultModel": "gpt-6.2-sol",
       "defaultEffort": "xhigh",
-      "escalationModel": "gpt-5.4",
+      "escalationModel": "gpt-6.3-astra",
       "escalationEffort": "high",
       "disabledPlugins": [
         "computer-use@openai-bundled",
@@ -63,6 +64,14 @@
       "defaultEffort": "high",
       "escalationModel": "claude-opus-4-6",
       "escalationEffort": "high"
+    },
+    "antigravity": {
+      "enabled": true,
+      "binaryPath": "",
+      "defaultModel": "gemini-4-neon-high",
+      "defaultEffort": "high",
+      "escalationModel": "gemini-4-neon-xhigh",
+      "escalationEffort": "xhigh"
     },
     "custom": {
       "enabled": false,
@@ -84,6 +93,7 @@
     "outDir": "./dist/exports",
     "hosts": [
       "antigravity",
+      "codex",
       "claude-code",
       "cursor"
     ]

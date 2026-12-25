@@ -145,6 +145,18 @@ button {
   font-size: 13px;
 }
 
+.status-strip-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.status-strip-pills .status-pill {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .mono-path {
   font-family: var(--font-mono);
   font-size: 12.5px;
@@ -309,6 +321,11 @@ button {
 .status-pill--ready {
   background: var(--ready-bg);
   color: var(--ready);
+}
+
+.status-pill--error {
+  background: var(--error-bg);
+  color: var(--error);
 }
 
 .status-pill--missing {
@@ -678,7 +695,7 @@ input[type="checkbox"][switch]:focus-visible {
 
 .workers-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
 
@@ -872,11 +889,143 @@ input[type="checkbox"][switch]:focus-visible {
   font-size: 12.5px;
 }
 
+.preset-cards-grid,
+.preset-form-grid,
+.audit-values {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.preset-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+
+.preset-card--active {
+  border-color: var(--accent);
+}
+
+.preset-card-heading,
+.preset-card-actions,
+.audit-check-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.preset-card-heading {
+  justify-content: space-between;
+}
+
+.preset-card-heading h3,
+.audit-check-title h3 {
+  margin: 0;
+}
+
+.preset-id,
+.audit-timestamp time {
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.preset-route {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--bg-subtle);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+
+.preset-route dt,
+.audit-values dt {
+  position: relative;
+  margin-bottom: 4px;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.preset-route dd,
+.audit-values dd {
+  margin: 0;
+}
+
+.preset-route-arrow {
+  position: absolute;
+  left: -20px;
+  color: var(--accent);
+}
+
+.preset-card-actions {
+  align-items: center;
+  margin-top: auto;
+}
+
+.preset-card-actions .status-pill {
+  margin-right: auto;
+}
+
+.audit-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.audit-row {
+  display: grid;
+  grid-template-columns: minmax(155px, 1fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.audit-values {
+  margin: 0;
+}
+
+.audit-values code {
+  display: block;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-code);
+  color: var(--ink-code);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.preset-form-grid {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.preset-form-wide {
+  grid-column: 1 / -1;
+}
+
+.preset-form-grid .inline-warning {
+  margin: 0;
+}
+
 @media (max-width: 980px) {
   .two-col-grid,
-  .workers-grid,
   .guardrails-layout,
-  .doctor-grid {
+  .doctor-grid,
+  .audit-row {
     grid-template-columns: 1fr;
   }
 
@@ -897,7 +1046,11 @@ input[type="checkbox"][switch]:focus-visible {
   .threshold-grid,
   .compact-grid,
   .model-picker-controls,
-  .preset-grid {
+  .preset-grid,
+  .workers-grid,
+  .preset-cards-grid,
+  .preset-form-grid,
+  .audit-values {
     grid-template-columns: 1fr;
   }
 }

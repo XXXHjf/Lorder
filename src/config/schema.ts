@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { detectDelegationLevel } from './presets.js';
 
 export const DELEGATION_LEVELS = ['L1', 'L2', 'L3', 'L4', 'custom'] as const;
+export const DELEGATION_STRATEGIES = ['adaptive', 'strict'] as const;
 export const PRESET_LEVELS = ['L1', 'L2', 'L3', 'L4'] as const;
 export const DOMAIN_KEYS = [
   'backendAndAlgorithms',
@@ -12,11 +13,11 @@ export const DOMAIN_KEYS = [
   'remoteAndLongBatch',
 ] as const;
 export const ROUTE_TARGETS = ['commander', 'worker', 'auto'] as const;
-export const WORKER_ADAPTER_IDS = ['codex', 'claude-code', 'custom'] as const;
+export const WORKER_ADAPTER_IDS = ['codex', 'claude-code', 'antigravity', 'custom'] as const;
 export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh'] as const;
 export const SERVICE_TIERS = ['default', 'flex', 'priority'] as const;
 export const RULE_LANGUAGES = ['en', 'zh-CN'] as const;
-export const HOST_TARGETS = ['antigravity', 'claude-code', 'cursor'] as const;
+export const HOST_TARGETS = ['antigravity', 'codex', 'claude-code', 'cursor'] as const;
 
 const routeTarget = z.enum(ROUTE_TARGETS);
 const workerModelSettings = {
@@ -25,6 +26,14 @@ const workerModelSettings = {
   escalationModel: z.string().trim().min(1),
   escalationEffort: z.enum(EFFORT_LEVELS),
 };
+const defaultAntigravityWorker = {
+  enabled: true,
+  binaryPath: '',
+  defaultModel: 'gemini-4-neon-high',
+  defaultEffort: 'high',
+  escalationModel: 'gemini-4-neon-xhigh',
+  escalationEffort: 'xhigh',
+} as const;
 
 export const LorderConfigSchema = z.strictObject({
   schemaVersion: z.literal(1),
@@ -32,6 +41,7 @@ export const LorderConfigSchema = z.strictObject({
   ruleLanguage: z.enum(RULE_LANGUAGES),
   defaultWorker: z.enum(WORKER_ADAPTER_IDS),
   delegation: z.strictObject({
+    strategy: z.enum(DELEGATION_STRATEGIES).optional(),
     level: z.enum(DELEGATION_LEVELS),
     domains: z.strictObject({
       backendAndAlgorithms: routeTarget,
@@ -81,6 +91,11 @@ export const LorderConfigSchema = z.strictObject({
       binaryPath: z.string(),
       ...workerModelSettings,
     }),
+    antigravity: z.strictObject({
+      enabled: z.boolean(),
+      binaryPath: z.string(),
+      ...workerModelSettings,
+    }).default(() => ({ ...defaultAntigravityWorker })),
     custom: z.strictObject({
       enabled: z.boolean(),
       command: z.string(),
@@ -127,6 +142,7 @@ export const LorderConfigSchema = z.strictObject({
 
 export type LorderConfig = z.infer<typeof LorderConfigSchema>;
 export type DelegationLevel = typeof DELEGATION_LEVELS[number];
+export type DelegationStrategy = typeof DELEGATION_STRATEGIES[number];
 export type PresetLevel = typeof PRESET_LEVELS[number];
 export type DomainKey = typeof DOMAIN_KEYS[number];
 export type RouteTarget = typeof ROUTE_TARGETS[number];

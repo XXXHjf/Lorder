@@ -1,3 +1,4 @@
+import { WORKER_ADAPTER_IDS } from '../../../src/config/schema.js';
 import type { DoctorReport, ToolCheck } from '../../../src/runner/types.js';
 import type { UiDictionary } from '../i18n.js';
 
@@ -55,9 +56,7 @@ export function DoctorPanel({ report, loading, error, t, onRefresh }: DoctorPane
     ? [
         { key: 'node', check: report.node },
         { key: 'git', check: report.git },
-        { key: 'codex', check: report.workers.codex },
-        { key: 'claude-code', check: report.workers['claude-code'] },
-        { key: 'custom', check: report.workers.custom },
+        ...WORKER_ADAPTER_IDS.map((key) => ({ key, check: report.workers[key] })),
       ]
     : [];
 

@@ -1,5 +1,6 @@
 import type {
   DelegationLevel,
+  DelegationStrategy,
   DomainKey,
   LorderConfig,
   PresetLevel,
@@ -7,7 +8,7 @@ import type {
   RuleLanguage,
 } from './schema.js';
 
-type DelegationSettings = Omit<LorderConfig['delegation'], 'level'>;
+type DelegationSettings = Pick<LorderConfig['delegation'], 'domains' | 'thresholds'>;
 
 export const DELEGATION_PRESETS = {
   L1: {
@@ -77,27 +78,30 @@ export const DELEGATION_PRESETS = {
 } as const satisfies Record<PresetLevel, DelegationSettings>;
 
 export const MODEL_PRESETS = {
-  codex: ['gpt-5.3-codex', 'gpt-5.4', 'gpt-5.2-codex', 'gpt-5-codex', 'o3'],
+  codex: ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-5.3-codex', 'gpt-5.4', 'gpt-5.2-codex', 'gpt-5-codex', 'o3'],
   'claude-code': ['claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5', 'sonnet', 'opus'],
+  antigravity: ['gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-neon-medium', 'gemini-4-neon-low',
+    'gemini-4-carbon-high', 'gemini-4-hydrogen-high'],
   custom: ['custom-default', 'deepseek-coder', 'qwen3-coder', 'gemini-2.5-pro'],
 } as const;
 
-function presetDelegation(level: PresetLevel): LorderConfig['delegation'] {
+function presetDelegation(level: PresetLevel, strategy: DelegationStrategy): LorderConfig['delegation'] {
   const { domains, thresholds } = DELEGATION_PRESETS[level];
-  return { level, domains: { ...domains }, thresholds: { ...thresholds } };
+  return { strategy, level, domains: { ...domains }, thresholds: { ...thresholds } };
 }
 
 export function createDefaultConfig({
-  level = 'L2',
+  level,
+  strategy = level === undefined ? 'adaptive' : 'strict',
   ruleLanguage = 'en',
   projectName = 'lorder-project',
-}: { level?: PresetLevel; ruleLanguage?: RuleLanguage; projectName?: string } = {}): LorderConfig {
+}: { level?: PresetLevel; strategy?: DelegationStrategy; ruleLanguage?: RuleLanguage; projectName?: string } = {}): LorderConfig {
   return {
     schemaVersion: 1,
     projectName,
     ruleLanguage,
     defaultWorker: 'codex',
-    delegation: presetDelegation(level),
+    delegation: presetDelegation(level ?? 'L2', strategy),
     review: {
       enabled: true,
       minFilesChanged: 2,
@@ -142,6 +146,14 @@ export function createDefaultConfig({
         escalationModel: MODEL_PRESETS['claude-code'][1],
         escalationEffort: 'high',
       },
+      antigravity: {
+        enabled: true,
+        binaryPath: '',
+        defaultModel: MODEL_PRESETS.antigravity[0],
+        defaultEffort: 'high',
+        escalationModel: MODEL_PRESETS.antigravity[1],
+        escalationEffort: 'xhigh',
+      },
       custom: {
         enabled: false,
         command: '',
@@ -153,7 +165,7 @@ export function createDefaultConfig({
         env: {},
       },
     },
-    export: { outDir: './dist/exports', hosts: ['antigravity', 'claude-code', 'cursor'] },
+    export: { outDir: './dist/exports', hosts: ['antigravity', 'codex', 'claude-code', 'cursor'] },
   };
 }
 
@@ -175,7 +187,7 @@ export function detectDelegationLevel(
 }
 
 export function applyDelegationPreset(config: LorderConfig, level: PresetLevel): LorderConfig {
-  return { ...config, delegation: presetDelegation(level) };
+  return { ...config, delegation: presetDelegation(level, 'strict') };
 }
 
 export function updateDelegationDomain(
@@ -185,7 +197,7 @@ export function updateDelegationDomain(
 ): LorderConfig {
   const { thresholds } = config.delegation;
   const domains = { ...config.delegation.domains, [domain]: target };
-  return { ...config, delegation: { level: detectDelegationLevel(domains, thresholds), domains, thresholds } };
+  return { ...config, delegation: { ...config.delegation, level: detectDelegationLevel(domains, thresholds), domains } };
 }
 
 export function updateDelegationThreshold<K extends keyof DelegationSettings['thresholds']>(
@@ -195,5 +207,5 @@ export function updateDelegationThreshold<K extends keyof DelegationSettings['th
 ): LorderConfig {
   const { domains } = config.delegation;
   const thresholds = { ...config.delegation.thresholds, [key]: value };
-  return { ...config, delegation: { level: detectDelegationLevel(domains, thresholds), domains, thresholds } };
+  return { ...config, delegation: { ...config.delegation, level: detectDelegationLevel(domains, thresholds), thresholds } };
 }

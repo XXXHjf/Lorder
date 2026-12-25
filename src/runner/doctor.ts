@@ -1,5 +1,6 @@
 import { createDefaultConfig } from '../config/presets.js';
 import type { LorderConfig } from '../config/schema.js';
+import { resolveAntigravityBinary } from './adapters/antigravity.js';
 import { resolveClaudeBinary } from './adapters/claude-code.js';
 import { resolveCodexBinary } from './adapters/codex.js';
 import { findExecutableInPath, processDiagnostics, resolveConfiguredExecutable, spawnWithStdin } from './process.js';
@@ -50,10 +51,11 @@ async function checkTool(
 export async function runDoctor(config: LorderConfig = createDefaultConfig(), env = process.env): Promise<DoctorReport> {
   const codexPath = config.workers.codex.binaryPath.trim();
   const claudePath = config.workers['claude-code'].binaryPath.trim();
+  const agyPath = config.workers.antigravity.binaryPath.trim();
   const custom = config.workers.custom;
   const customCommand = custom.command.trim();
   const customEnv = { ...env, ...custom.env };
-  const [node, git, codex, claude, customCheck] = await Promise.all([
+  const [node, git, codex, claude, antigravity, customCheck] = await Promise.all([
     checkTool('node', async () => ({ executable: process.execPath, source: 'configured' }), env, process.execPath),
     checkTool('git', async () => {
       const executable = await findExecutableInPath('git', env);
@@ -61,6 +63,7 @@ export async function runDoctor(config: LorderConfig = createDefaultConfig(), en
     }, env),
     checkTool('codex', () => resolveCodexBinary(codexPath, env), env, codexPath),
     checkTool('claude-code', () => resolveClaudeBinary(claudePath, env), env, claudePath),
+    checkTool('antigravity', () => resolveAntigravityBinary(agyPath, env), env, agyPath),
     checkTool('custom', async () => {
       const executable = customCommand ? await resolveConfiguredExecutable(customCommand, customEnv) : null;
       return executable ? { executable, source: 'configured' } : null;
@@ -69,7 +72,7 @@ export async function runDoctor(config: LorderConfig = createDefaultConfig(), en
 
   return {
     platform: process.platform, arch: process.arch, node, git,
-    workers: { codex, 'claude-code': claude, custom: customCheck },
+    workers: { codex, 'claude-code': claude, antigravity, custom: customCheck },
     checkedAt: new Date().toISOString(),
   };
 }

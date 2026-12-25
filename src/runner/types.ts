@@ -10,6 +10,7 @@ export interface WorkerRunRequest {
   prompt?: string;
   promptFile?: string;
   sessionId?: string;
+  resumeWrite?: boolean;
   model?: string;
   effort?: EffortLevel;
   escalation?: boolean;
@@ -64,7 +65,7 @@ export interface ToolCheck {
   available: boolean;
   executable: string | null;
   version: string | null;
-  source: 'localappdata' | 'path' | 'configured' | 'missing';
+  source: 'localappdata' | 'home' | 'path' | 'configured' | 'missing';
   details: string;
 }
 

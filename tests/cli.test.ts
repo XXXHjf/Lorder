@@ -72,6 +72,9 @@ if (input === 'fail the fixture') {
     PATH: [scratch, dirname(process.execPath)].join(delimiter),
     PATHEXT: '.COM;.EXE;.BAT;.CMD',
     LOCALAPPDATA: join(scratch, 'empty localappdata'),
+    HOME: join(scratch, 'home'),
+    USERPROFILE: join(scratch, 'home'),
+    LORDER_HOME: join(scratch, 'lorder home'),
   };
 });
 
@@ -127,10 +130,10 @@ it('runs a worker with a prompt file, writes the output, and emits a JSON receip
   const receipt = JSON.parse(result.stdout);
   expect(receipt).toMatchObject({
     worker: 'custom', mode: 'resume', model: 'override', effort: 'medium', sessionId: 'old session', exitCode: 0,
-    sandbox: 'workspace-write', executable: process.execPath, stderr: '', usage: null,
+    sandbox: 'read-only', executable: process.execPath, stderr: '', usage: null,
   });
   expect(JSON.parse(receipt.output)).toEqual({
-    input: prompt, cwd: workdir, args: ['resume', 'override', 'medium', 'workspace-write'],
+    input: prompt, cwd: workdir, args: ['resume', 'override', 'medium', 'read-only'],
   });
   expect(await readFile(join(scratch, 'receipts', 'output.txt'), 'utf8')).toBe(receipt.output);
 });
@@ -166,4 +169,40 @@ it('exits nonzero with clear diagnostics for invalid requests, missing executabl
     expect(result.stderr).toContain(message);
     expect(result.stdout).toBe('');
   }
+});
+
+it('saves, activates, audits, and deletes presets and uses the global config only when no project config exists', async () => {
+  const config = createDefaultConfig();
+  config.defaultWorker = 'custom';
+  Object.assign(config.workers.custom, { enabled: true, command: process.execPath, argsTemplate: [customScript] });
+  await saveConfigFile(join(scratch, configFile), config);
+  const settings = ['--presets-file', 'preset fixtures.json'];
+  const runPreset = (...args: string[]) => runCli('preset', ...args, ...settings, '--json');
+
+  const saved = runPreset('save', '--id', 'codex-first', '--name', 'Codex first', '--commander', 'codex', '--config', configFile);
+  expect(saved.status, saved.stderr).toBe(0);
+  expect(JSON.parse(saved.stdout).preset.activation).toMatchObject({ codexRole: 'commander', antigravityPlugin: 'disabled' });
+  const second = runPreset('save', '--id', 'agy-first', '--name', 'AGY first', '--commander', 'antigravity', '--config', configFile);
+  expect(second.status, second.stderr).toBe(0);
+  expect(JSON.parse(second.stdout).preset.activation).toMatchObject({ codexRole: 'none', antigravityPlugin: 'lorder' });
+  expect(JSON.parse(runPreset('list').stdout).presets).toHaveLength(2);
+
+  const used = runPreset('use', 'codex-first', '--config', configFile, '--out', 'preset exports');
+  expect(used.status, used.stderr).toBe(0);
+  expect(JSON.parse(used.stdout)).toMatchObject({ presetId: 'codex-first', audit: { ok: true } });
+  expect(JSON.parse(runPreset('status', '--config', configFile).stdout)).toMatchObject({ activePresetId: 'codex-first', audit: { ok: true } });
+  const fallback = runCli('run', '--mode', 'exec', '--prompt', 'global preset', '--json');
+  expect(fallback.status, fallback.stderr).toBe(0);
+  expect(JSON.parse(fallback.stdout).worker).toBe('custom');
+  expect(runCli('run', '--mode', 'exec', '--prompt', 'explicit path', '--config', 'absent.json').status).toBe(1);
+  expect(runPreset('delete', 'codex-first').stderr).toContain('Cannot delete active preset');
+  expect(JSON.parse(runPreset('delete', 'agy-first').stdout)).toMatchObject({ deleted: true });
+
+  const manifest = join(env.USERPROFILE!, '.gemini', 'config', 'skills.json');
+  await mkdir(join(env.USERPROFILE!, '.gemini', 'config'), { recursive: true });
+  await writeFile(manifest, JSON.stringify({ entries: [{ path: 'fixture', include_only: ['lorder-worker'] }] }));
+  const failedAudit = runPreset('use', 'codex-first', '--config', configFile, '--out', 'preset exports');
+  expect(failedAudit.status).toBe(1);
+  expect(JSON.parse(failedAudit.stdout).audit).toMatchObject({ ok: false });
+  expect(failedAudit.stderr).toContain('lorderWorkerSkill');
 });

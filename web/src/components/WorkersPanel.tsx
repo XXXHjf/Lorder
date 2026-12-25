@@ -17,6 +17,8 @@ interface WorkersPanelProps {
 }
 
 const CUSTOM_SENTINEL = '__custom__';
+const CLI_WORKERS = WORKER_ADAPTER_IDS.filter((id) => id !== 'custom');
+type CliWorkerId = (typeof CLI_WORKERS)[number];
 
 interface ModelPickerProps {
   label: string;
@@ -78,17 +80,10 @@ function ModelPicker({
 export function WorkersPanel({ config, t, onChange }: WorkersPanelProps) {
   const { workers, guardrails } = config;
 
-  function updateCodex(patch: Partial<LorderConfig['workers']['codex']>) {
+  function updateCliWorker(id: CliWorkerId, patch: Partial<LorderConfig['workers'][CliWorkerId]>) {
     onChange({
       ...config,
-      workers: { ...workers, codex: { ...workers.codex, ...patch } },
-    });
-  }
-
-  function updateClaude(patch: Partial<LorderConfig['workers']['claude-code']>) {
-    onChange({
-      ...config,
-      workers: { ...workers, 'claude-code': { ...workers['claude-code'], ...patch } },
+      workers: { ...workers, [id]: { ...workers[id], ...patch } },
     });
   }
 
@@ -128,155 +123,82 @@ export function WorkersPanel({ config, t, onChange }: WorkersPanelProps) {
       </div>
 
       <div className="workers-grid">
-        <article className="panel-card worker-card">
-          <div className="worker-card-header">
-            <h3>{t.workers.workerNames.codex}</h3>
-            <label className="switch-inline">
-              <span>{t.workers.enabledLabel}</span>
-              <input
-                type="checkbox"
-                {...({ switch: '' } as Record<string, string>)}
-                checked={workers.codex.enabled}
-                onChange={(event) => updateCodex({ enabled: event.currentTarget.checked })}
+        {CLI_WORKERS.map((id) => {
+          const worker = workers[id];
+          const testIdPrefix = id === 'claude-code' ? 'claude' : id;
+          return (
+            <article key={id} className="panel-card worker-card">
+              <div className="worker-card-header">
+                <h3>{t.workers.workerNames[id]}</h3>
+                <label className="switch-inline">
+                  <span>{t.workers.enabledLabel}</span>
+                  <input
+                    type="checkbox"
+                    {...({ switch: '' } as Record<string, string>)}
+                    checked={worker.enabled}
+                    onChange={(event) => updateCliWorker(id, { enabled: event.currentTarget.checked })}
+                  />
+                </label>
+              </div>
+
+              <ModelPicker
+                label={t.workers.defaultModelLabel}
+                presetLabel={t.workers.modelPresetLabel}
+                customOptionLabel={t.workers.modelCustomOption}
+                placeholder={t.workers.customModelInputPlaceholder}
+                value={worker.defaultModel}
+                presets={MODEL_PRESETS[id]}
+                inputTestId={`${testIdPrefix}-default-model`}
+                onChange={(defaultModel) => updateCliWorker(id, { defaultModel })}
               />
-            </label>
-          </div>
 
-          <ModelPicker
-            label={t.workers.defaultModelLabel}
-            presetLabel={t.workers.modelPresetLabel}
-            customOptionLabel={t.workers.modelCustomOption}
-            placeholder={t.workers.customModelInputPlaceholder}
-            value={workers.codex.defaultModel}
-            presets={MODEL_PRESETS.codex}
-            inputTestId="codex-default-model"
-            onChange={(defaultModel) => updateCodex({ defaultModel })}
-          />
+              <label className="text-field">
+                <span className="field-label">{t.workers.defaultEffortLabel}</span>
+                <select
+                  value={worker.defaultEffort}
+                  onChange={(event) => updateCliWorker(id, { defaultEffort: event.currentTarget.value as EffortLevel })}
+                >
+                  {EFFORT_LEVELS.map((effort) => (
+                    <option key={effort} value={effort}>{t.workers.efforts[effort]}</option>
+                  ))}
+                </select>
+              </label>
 
-          <label className="text-field">
-            <span className="field-label">{t.workers.defaultEffortLabel}</span>
-            <select
-              value={workers.codex.defaultEffort}
-              onChange={(event) => updateCodex({ defaultEffort: event.currentTarget.value as EffortLevel })}
-            >
-              {EFFORT_LEVELS.map((effort) => (
-                <option key={effort} value={effort}>
-                  {t.workers.efforts[effort]}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <ModelPicker
-            label={t.workers.escalationModelLabel}
-            presetLabel={t.workers.modelPresetLabel}
-            customOptionLabel={t.workers.modelCustomOption}
-            placeholder={t.workers.customModelInputPlaceholder}
-            value={workers.codex.escalationModel}
-            presets={MODEL_PRESETS.codex}
-            inputTestId="codex-escalation-model"
-            onChange={(escalationModel) => updateCodex({ escalationModel })}
-          />
-
-          <label className="text-field">
-            <span className="field-label">{t.workers.escalationEffortLabel}</span>
-            <select
-              value={workers.codex.escalationEffort}
-              onChange={(event) => updateCodex({ escalationEffort: event.currentTarget.value as EffortLevel })}
-            >
-              {EFFORT_LEVELS.map((effort) => (
-                <option key={effort} value={effort}>
-                  {t.workers.efforts[effort]}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="text-field">
-            <span className="field-label">{t.workers.binaryPathLabel}</span>
-            <input
-              type="text"
-              value={workers.codex.binaryPath}
-              placeholder={t.workers.binaryPathPlaceholder}
-              onChange={(event) => updateCodex({ binaryPath: event.currentTarget.value })}
-            />
-          </label>
-        </article>
-
-        <article className="panel-card worker-card">
-          <div className="worker-card-header">
-            <h3>{t.workers.workerNames['claude-code']}</h3>
-            <label className="switch-inline">
-              <span>{t.workers.enabledLabel}</span>
-              <input
-                type="checkbox"
-                {...({ switch: '' } as Record<string, string>)}
-                checked={workers['claude-code'].enabled}
-                onChange={(event) => updateClaude({ enabled: event.currentTarget.checked })}
+              <ModelPicker
+                label={t.workers.escalationModelLabel}
+                presetLabel={t.workers.modelPresetLabel}
+                customOptionLabel={t.workers.modelCustomOption}
+                placeholder={t.workers.customModelInputPlaceholder}
+                value={worker.escalationModel}
+                presets={MODEL_PRESETS[id]}
+                inputTestId={`${testIdPrefix}-escalation-model`}
+                onChange={(escalationModel) => updateCliWorker(id, { escalationModel })}
               />
-            </label>
-          </div>
 
-          <ModelPicker
-            label={t.workers.defaultModelLabel}
-            presetLabel={t.workers.modelPresetLabel}
-            customOptionLabel={t.workers.modelCustomOption}
-            placeholder={t.workers.customModelInputPlaceholder}
-            value={workers['claude-code'].defaultModel}
-            presets={MODEL_PRESETS['claude-code']}
-            inputTestId="claude-default-model"
-            onChange={(defaultModel) => updateClaude({ defaultModel })}
-          />
+              <label className="text-field">
+                <span className="field-label">{t.workers.escalationEffortLabel}</span>
+                <select
+                  value={worker.escalationEffort}
+                  onChange={(event) => updateCliWorker(id, { escalationEffort: event.currentTarget.value as EffortLevel })}
+                >
+                  {EFFORT_LEVELS.map((effort) => (
+                    <option key={effort} value={effort}>{t.workers.efforts[effort]}</option>
+                  ))}
+                </select>
+              </label>
 
-          <label className="text-field">
-            <span className="field-label">{t.workers.defaultEffortLabel}</span>
-            <select
-              value={workers['claude-code'].defaultEffort}
-              onChange={(event) => updateClaude({ defaultEffort: event.currentTarget.value as EffortLevel })}
-            >
-              {EFFORT_LEVELS.map((effort) => (
-                <option key={effort} value={effort}>
-                  {t.workers.efforts[effort]}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <ModelPicker
-            label={t.workers.escalationModelLabel}
-            presetLabel={t.workers.modelPresetLabel}
-            customOptionLabel={t.workers.modelCustomOption}
-            placeholder={t.workers.customModelInputPlaceholder}
-            value={workers['claude-code'].escalationModel}
-            presets={MODEL_PRESETS['claude-code']}
-            inputTestId="claude-escalation-model"
-            onChange={(escalationModel) => updateClaude({ escalationModel })}
-          />
-
-          <label className="text-field">
-            <span className="field-label">{t.workers.escalationEffortLabel}</span>
-            <select
-              value={workers['claude-code'].escalationEffort}
-              onChange={(event) => updateClaude({ escalationEffort: event.currentTarget.value as EffortLevel })}
-            >
-              {EFFORT_LEVELS.map((effort) => (
-                <option key={effort} value={effort}>
-                  {t.workers.efforts[effort]}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="text-field">
-            <span className="field-label">{t.workers.binaryPathLabel}</span>
-            <input
-              type="text"
-              value={workers['claude-code'].binaryPath}
-              placeholder={t.workers.binaryPathPlaceholder}
-              onChange={(event) => updateClaude({ binaryPath: event.currentTarget.value })}
-            />
-          </label>
-        </article>
+              <label className="text-field">
+                <span className="field-label">{t.workers.binaryPathLabel}</span>
+                <input
+                  type="text"
+                  value={worker.binaryPath}
+                  placeholder={t.workers.binaryPathPlaceholder}
+                  onChange={(event) => updateCliWorker(id, { binaryPath: event.currentTarget.value })}
+                />
+              </label>
+            </article>
+          );
+        })}
 
         <article className="panel-card worker-card">
           <div className="worker-card-header">

@@ -6,6 +6,10 @@ import { compileConfig } from '../compiler/compile.js';
 import { loadConfigFile, resolveConfigPath, saveConfigFile } from '../config/io.js';
 import { createDefaultConfig, DELEGATION_PRESETS, MODEL_PRESETS } from '../config/presets.js';
 import { validateConfig, type LorderConfig } from '../config/schema.js';
+import {
+  activatePreset, auditMachineState, deletePreset, loadPresetStore, PresetRecordSchema, PresetSelectionError,
+  resolveMachinePaths, resolvePresetsPath, upsertPreset, type MachineOptions, type MachinePaths,
+} from '../presets/index.js';
 import { runDoctor } from '../runner/doctor.js';
 import { isMissingPath } from '../runner/process.js';
 
@@ -16,6 +20,10 @@ export interface UiServerOptions {
   outDir?: string;
   cwd?: string;
   webDistDir?: string;
+  presetsPath?: string;
+  machinePaths?: Partial<MachinePaths>;
+  hubScanUrl?: string | null;
+  env?: NodeJS.ProcessEnv;
 }
 
 export interface UiServerHandle {
@@ -168,15 +176,106 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<UiSe
   const host = options.host ?? '127.0.0.1';
   const requestedPort = options.port ?? 3855;
   const cwd = options.cwd ?? process.cwd();
-  const configPath = resolveConfigPath(options.configPath, cwd);
+  const configPath = resolveConfigPath(options.configPath ?? options.machinePaths?.configPath, cwd);
   const webDistDir = resolve(options.webDistDir ?? resolve(import.meta.dirname, '..', 'web'));
+  const machine: MachineOptions = {
+    cwd, configPath, env: options.env, paths: options.machinePaths,
+    outDir: options.outDir ?? options.machinePaths?.outDir,
+    hubScanUrl: options.hubScanUrl === undefined ? options.machinePaths?.hubScanUrl : options.hubScanUrl,
+  };
+  const presetsPath = options.presetsPath === undefined
+    ? resolvePresetsPath(undefined, { LORDER_HOME: resolveMachinePaths(machine).lorderHome })
+    : resolve(cwd, options.presetsPath);
+  let pendingWrite = Promise.resolve();
+  function queueWrite<T>(change: () => Promise<T>): Promise<T> {
+    const operation = pendingWrite.then(change);
+    pendingWrite = operation.then(() => undefined, () => undefined);
+    return operation;
+  }
 
   const server = createServer(async (req, res) => {
     try {
-      const url = new URL(req.url ?? '/', `http://${req.headers.host ?? `${host}:${requestedPort}`}`);
+      const { host: requestHost, origin } = req.headers;
+      const baseUrl = new URL(`http://${requestHost ?? `${host}:${requestedPort}`}`);
+      if (origin !== undefined && (req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE')
+          && (!requestHost || origin !== baseUrl.origin)) {
+        sendJson(res, 403, { error: 'Cross-origin request forbidden.' });
+        return;
+      }
+      const url = new URL(req.url ?? '/', baseUrl);
       const { pathname } = url;
 
+      if ((pathname === '/api/presets' || pathname === '/api/presets/audit') && req.method === 'GET') {
+        await pendingWrite;
+        const { activePresetId, presets } = await loadPresetStore(presetsPath);
+        const audit = await auditMachineState(presets.find(({ id }) => id === activePresetId) ?? null, machine);
+        sendJson(res, 200, pathname === '/api/presets/audit' ? audit : { activePresetId, presets, presetsPath, audit });
+        return;
+      }
+
+      if (pathname === '/api/presets' && req.method === 'POST') {
+        const result = PresetRecordSchema.safeParse(await readJsonBody(req));
+        if (!result.success) {
+          sendJson(res, 400, { error: 'Invalid Lorder preset.', issues: result.error.issues });
+          return;
+        }
+        const preset = result.data;
+        const store = await queueWrite(async () => {
+          const current = await loadPresetStore(presetsPath);
+          if (current.presets.some(entry => entry.id === preset.id)) {
+            throw new HttpRequestError(409, 'Preset ID already exists. Use Overwrite preset or choose another ID.');
+          }
+          return upsertPreset(preset, presetsPath);
+        });
+        sendJson(res, 200, { preset, store });
+        return;
+      }
+
+      const presetRoute = /^\/api\/presets\/([a-zA-Z0-9][a-zA-Z0-9._-]*)(\/activate|\/overwrite)?$/.exec(pathname);
+      if (presetRoute) {
+        const [, id, action] = presetRoute;
+        if (req.method === 'POST' && action) {
+          const overwriteActive = action === '/overwrite';
+          const body = overwriteActive ? await readJsonBody(req) : undefined;
+          const result = await queueWrite(async () => {
+            const store = await loadPresetStore(presetsPath);
+            const preset = store.presets.find(entry => entry.id === id);
+            if (!preset) throw new PresetSelectionError('missing', id);
+            let overwriteVersion: string | undefined;
+            if (overwriteActive) {
+              if (store.activePresetId !== id) throw new PresetSelectionError('changed', id);
+              const config = body && typeof body === 'object' && 'config' in body ? body.config : undefined;
+              const checked = PresetRecordSchema.safeParse({ ...preset, config });
+              if (!checked.success) throw new HttpRequestError(400, checked.error.issues[0].message);
+              if (!body || typeof body !== 'object' || !('updatedAt' in body) || body.updatedAt !== preset.updatedAt) {
+                throw new PresetSelectionError('changed', id);
+              }
+              overwriteVersion = preset.updatedAt;
+              preset.config = checked.data.config;
+              preset.updatedAt = new Date().toISOString();
+            }
+            const report = await activatePreset(preset, { ...machine, presetsPath, overwriteVersion });
+            if (report.rolledBack) {
+              const failed = report.audit.checks.filter(({ ok }) => !ok).map(({ id }) => id);
+              return {
+                error: `Preset activation rolled back. Machine audit failed: ${failed.join(', ')}.`,
+                activePresetId: store.activePresetId, report, audit: report.audit,
+              };
+            }
+            return { activePresetId: id, config: preset.config, report, audit: report.audit, store: overwriteActive ? store : undefined };
+          });
+          sendJson(res, result.report.rolledBack ? 409 : 200, result);
+          return;
+        }
+        if (req.method === 'DELETE' && !action) {
+          const store = await queueWrite(() => deletePreset(id, presetsPath));
+          sendJson(res, 200, { deleted: true, store });
+          return;
+        }
+      }
+
       if (pathname === '/api/config' && req.method === 'GET') {
+        await pendingWrite;
         const { config, exists } = await readCurrentConfig(configPath);
         sendJson(res, 200, {
           config,
@@ -195,7 +294,7 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<UiSe
           sendJson(res, 400, { error: 'Invalid Lorder config.', issues: result.issues });
           return;
         }
-        const saved = await saveConfigFile(configPath, result.config);
+        const saved = await queueWrite(() => saveConfigFile(configPath, result.config));
         sendJson(res, 200, { config: saved, configPath, saved: true });
         return;
       }
@@ -213,19 +312,19 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<UiSe
 
       if (pathname === '/api/compile' && req.method === 'POST') {
         const body = await readJsonBody(req, true);
-        let activeConfig: LorderConfig;
-        if (body !== undefined) {
-          const result = validateConfig(body);
-          if (!result.ok) {
-            sendJson(res, 400, { error: 'Invalid Lorder config.', issues: result.issues });
-            return;
-          }
-          activeConfig = await saveConfigFile(configPath, result.config);
-        } else {
-          activeConfig = (await readCurrentConfig(configPath)).config;
+        const checked = body === undefined ? undefined : validateConfig(body);
+        if (checked && !checked.ok) {
+          sendJson(res, 400, { error: 'Invalid Lorder config.', issues: checked.issues });
+          return;
         }
-        const targetDir = options.outDir ?? activeConfig.export.outDir;
-        const files = await writeCompiledOutputs(activeConfig, targetDir, cwd);
+        const { activeConfig, targetDir, files } = await queueWrite(async () => {
+          const activeConfig = checked
+            ? await saveConfigFile(configPath, checked.config)
+            : (await readCurrentConfig(configPath)).config;
+          const targetDir = options.outDir ?? activeConfig.export.outDir;
+          const files = await writeCompiledOutputs(activeConfig, targetDir, cwd);
+          return { activeConfig, targetDir, files };
+        });
         sendJson(res, 200, {
           config: activeConfig,
           outDir: resolve(cwd, targetDir),
@@ -236,7 +335,7 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<UiSe
 
       if (pathname === '/api/doctor' && req.method === 'GET') {
         const { config } = await readCurrentConfig(configPath);
-        const report = await runDoctor(config);
+        const report = await runDoctor(config, options.env);
         sendJson(res, 200, report);
         return;
       }
@@ -248,6 +347,10 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<UiSe
 
       await serveStatic(req, res, pathname, webDistDir);
     } catch (error) {
+      if (error instanceof PresetSelectionError) {
+        sendJson(res, error.reason === 'missing' ? 404 : 409, { error: error.message });
+        return;
+      }
       if (error instanceof HttpRequestError) {
         sendJson(res, error.statusCode, { error: error.message });
         return;
