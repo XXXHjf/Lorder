@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -37,6 +37,7 @@ beforeAll(async () => {
     join(projectRoot, 'node_modules/typescript/bin/tsc'), '-p', 'tsconfig.json', '--outDir', buildDir,
   ], { cwd: projectRoot, encoding: 'utf8' });
   expect(compile.status, compile.stderr || compile.stdout).toBe(0);
+  await copyFile(join(projectRoot, 'package.json'), join(scratch, 'package.json'));
   cli = join(buildDir, 'cli.js');
 
   [codex, claude, git] = await Promise.all([
@@ -85,6 +86,17 @@ afterAll(async () => {
 function runCli(...args: string[]) {
   return spawnSync(process.execPath, [cli, ...args], { cwd: scratch, env, encoding: 'utf8', timeout: 10_000 });
 }
+
+it('prints the package version for either version flag', async () => {
+  const manifest = JSON.parse(await readFile(join(projectRoot, 'package.json'), 'utf8'));
+  for (const flag of ['--version', '-v']) {
+    const result = runCli(flag);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim()).toBe(manifest.version);
+  }
+  expect(runCli('--help').stdout).toContain('-v, --version');
+  expect(runCli('--version', 'extra').status).toBe(1);
+});
 
 it('reports actual tool availability as JSON with and without an explicit config', () => {
   const result = runCli('doctor', '--json', '--config', configFile);

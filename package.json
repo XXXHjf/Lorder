@@ -4,22 +4,46 @@
   "description": "Single-config commander/worker delegation compiler, cross-platform CLI worker runner, and bilingual local web console.",
   "license": "MIT",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/XXXHjf/Lorder.git"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "bin": {
     "lorder": "./dist/cli.js"
   },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./dist/index.js"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
   },
+  "files": [
+    "dist/cli.js",
+    "dist/index.js",
+    "dist/index.d.ts",
+    "dist/{compiler,config,presets,runner,server}/**/*.{js,d.ts}",
+    "dist/web/index.html",
+    "dist/web/assets/*.{js,css}",
+    "lorder.config.example.json",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json && vite build",
+    "prepack": "npm run build",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.web.json --noEmit",
     "test": "vitest run",
+    "test:package": "node scripts/test-package.mjs",
     "dev:web": "vite"
   },
   "dependencies": {
-    "input-switch-polyfill": "^1.12.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
+    "@types/node": "^22.19.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -27,11 +51,13 @@
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.0",
     "@testing-library/user-event": "^14.6.0",
-    "@types/node": "^25.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "jsdom": "^26.1.0",
+    "input-switch-polyfill": "^1.12.0",
+    "jsdom": "^27.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^5.8.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"

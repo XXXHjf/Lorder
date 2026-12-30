@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { writeCompiledOutputs } from './compiler/index.js';
 import { createConfigFile, loadConfigFile, resolveConfigPath, saveConfigFile } from './config/io.js';
@@ -14,6 +15,7 @@ import { isMissingPath } from './runner/process.js';
 import { startUiServer } from './server/index.js';
 
 const help = `Usage:
+  lorder --version | -v
   lorder init [--config <path>] [--level L1|L2|L3|L4] [--lang en|zh-CN] [--force]
   lorder compile [--config <path>] [--out <dir>]
   lorder doctor [--config <path>] [--json]
@@ -44,11 +46,12 @@ Options:
   --level <level>  Delegation preset for init.
   --lang <lang>    Rule language for init.
   --force         Replace an existing config file during init.
-  --out <dir>     Override the config's export directory during compile.
+  --out <dir>     Override the export directory for compile, preset use, or ui.
   --json          Print the doctor, worker, or preset result as JSON.
   --context-file  Add a worker context path. Repeat as needed.
   --resume-write  Grant write access on resume. Otherwise inherit the worker session's access (unknown is read-only).
-  -h, --help      Show this help message.`;
+  -h, --help      Show this help message.
+  -v, --version   Print the installed Lorder version.`;
 
 const sharedOptions = {
   config: { type: 'string' },
@@ -344,6 +347,13 @@ async function main([command, ...args]: string[]): Promise<void> {
         process.once('SIGINT', shutdown);
         process.once('SIGTERM', shutdown);
       });
+      return;
+    }
+    case '--version':
+    case '-v': {
+      if (args.length > 0) throw new Error('Use lorder --version without additional arguments.');
+      const manifest = await readFile(new URL('../package.json', import.meta.url), 'utf8');
+      console.log(JSON.parse(manifest).version);
       return;
     }
     case undefined:
