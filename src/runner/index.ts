@@ -1,6 +1,5 @@
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { MODEL_PRESETS } from '../config/presets.js';
 import { WORKER_ADAPTER_IDS, type LorderConfig, type WorkerAdapterId } from '../config/schema.js';
 import { antigravityAdapter } from './adapters/antigravity.js';
 import { claudeCodeAdapter } from './adapters/claude-code.js';
@@ -87,17 +86,20 @@ async function executeWorker(config: LorderConfig, request: WorkerRunRequest, en
   let model = request.model?.trim() ?? (request.escalation ? settings.escalationModel : settings.defaultModel);
   if (!model) throw new Error('Model must be non-empty.');
   let effort = request.effort ?? (request.escalation ? settings.escalationEffort : settings.defaultEffort);
-  if (config.guardrails.forbidEscalationXhigh && (request.escalation || model.toLowerCase().includes('astra'))) {
+  const escalationModel = settings.escalationModel.toLowerCase();
+  const usesEscalationModel = escalationModel !== settings.defaultModel.toLowerCase()
+    && model.toLowerCase() === escalationModel;
+  if (config.guardrails.forbidEscalationXhigh && (request.escalation || usesEscalationModel)) {
     if (effort === 'xhigh' && request.effort === 'xhigh') {
-      throw new Error('The forbidEscalationXhigh guardrail forbids xhigh effort for escalation or Astra models. Use high or lower.');
+      throw new Error('The forbidEscalationXhigh guardrail forbids xhigh effort for escalation. Use high or lower.');
     }
     if (effort === 'xhigh') effort = 'high';
     if (worker === 'antigravity' && /-(xhigh|max)$/i.test(model)) {
       const highModel = model.toLowerCase().replace(/-(xhigh|max)$/, '-high');
-      if (request.model !== undefined || !MODEL_PRESETS.antigravity.some((candidate) => candidate === highModel)) {
+      if (request.model !== undefined || settings.defaultModel.toLowerCase() !== highModel) {
         throw new Error('The forbidEscalationXhigh guardrail forbids this Antigravity model. Choose a model with high effort or lower.');
       }
-      model = highModel;
+      model = settings.defaultModel;
       effort = 'high';
     }
   }

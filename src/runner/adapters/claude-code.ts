@@ -1,3 +1,4 @@
+import { CLI_DEFAULT_MODEL } from '../../config/presets.js';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { findExecutableInPath, isMissingPath, parseJsonLines, checkWorkerExit, errorMessage, diagnosticText, resolveConfiguredExecutable, spawnWithStdin } from '../process.js';
@@ -66,7 +67,7 @@ export const claudeCodeAdapter: WorkerAdapter = {
 
     const { executable } = binary;
     const isReadOnly = sandbox === 'read-only';
-    const args = ['-p', '--output-format', 'stream-json', '--verbose', '--model', model, '--effort', effort];
+    const args = ['-p', '--output-format', 'stream-json', '--verbose', ...(model === CLI_DEFAULT_MODEL ? [] : ['--model', model]), '--effort', effort];
     if (mode === 'resume') args.push('--resume', ctx.sessionId!);
     if (isReadOnly) args.push('--permission-mode', 'plan', '--tools', 'Read,Grep,Glob');
     else args.push('--permission-mode', 'acceptEdits', '--allowedTools', 'Read,Edit,Write,Bash,Grep,Glob,LS', '--disallowedTools', 'Agent,Task');

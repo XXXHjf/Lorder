@@ -38,6 +38,7 @@ describe('lorder ui HTTP server', () => {
       outDir,
       webDistDir,
       presetsPath: 'test-presets.json',
+      env: { PATH: '', HOME: join(dir, 'home'), USERPROFILE: join(dir, 'home') },
       machinePaths: { homeDir: join(dir, 'home'), lorderHome: join(dir, 'lorder home') },
       hubScanUrl: null,
     });
@@ -138,7 +139,27 @@ describe('lorder ui HTTP server', () => {
     expect(doctorJson.workers).toHaveProperty('antigravity');
   });
 
+  it('keeps the console on loopback and rejects cross-site reads', async () => {
+    await expect(startUiServer({ host: '0.0.0.0', port: 0 })).rejects.toThrow('loopback');
+    const { handle } = await createTestServer();
+    const res = await fetch(handle.url + '/api/config', { headers: { 'Sec-Fetch-Site': 'cross-site' } });
+    expect(res.status).toBe(403);
+  });
+
+  it('does not launch executables selected by a project file on console load', async () => {
+    const { configPath, handle } = await createTestServer();
+    const config = createDefaultConfig();
+    config.workers.codex.binaryPath = process.execPath;
+    await writeFile(configPath, JSON.stringify(config), 'utf8');
+    const res = await fetch(handle.url + '/api/doctor');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      workers: { codex: { source: 'configured', version: null, available: true } },
+    });
+  });
+
   it.each([
+    ['GET', '/api/config'],
     ['POST', '/api/presets'],
     ['PUT', '/api/config'],
     ['DELETE', '/api/presets/agy'],
@@ -161,12 +182,12 @@ describe('lorder ui HTTP server', () => {
 
     const agy: PresetRecord = {
       id: 'agy', name: 'Antigravity first', description: '', updatedAt: new Date().toISOString(),
-      commander: { host: 'antigravity', model: 'gemini-4-neon-high', effort: 'high' },
+      commander: { host: 'antigravity', model: 'example-high', effort: 'high' },
       activation: { antigravityPlugin: 'lorder', codexRole: 'worker' }, config: createDefaultConfig(),
     };
     const codex: PresetRecord = {
-      ...agy, id: 'codex', name: 'Codex first', commander: { host: 'codex', model: 'gpt-6.2-sol', effort: 'high' },
-      activation: { antigravityPlugin: 'disabled', codexRole: 'commander', codexConfigModel: 'gpt-6.2-sol' },
+      ...agy, id: 'codex', name: 'Codex first', commander: { host: 'codex', model: 'example-standard', effort: 'high' },
+      activation: { antigravityPlugin: 'disabled', codexRole: 'commander', codexConfigModel: 'example-standard' },
       config: { ...createDefaultConfig(), defaultWorker: 'antigravity' },
     };
     expect((await post('', { ...agy, activation: { ...agy.activation, codexRole: 'commander' } })).status).toBe(400);

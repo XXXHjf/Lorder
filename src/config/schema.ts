@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { detectDelegationLevel } from './presets.js';
+import { CLI_DEFAULT_MODEL, detectDelegationLevel } from './presets.js';
 
 export const DELEGATION_LEVELS = ['L1', 'L2', 'L3', 'L4', 'custom'] as const;
 export const DELEGATION_STRATEGIES = ['adaptive', 'strict'] as const;
@@ -29,10 +29,10 @@ const workerModelSettings = {
 const defaultAntigravityWorker = {
   enabled: true,
   binaryPath: '',
-  defaultModel: 'gemini-4-neon-high',
-  defaultEffort: 'high',
-  escalationModel: 'gemini-4-neon-xhigh',
-  escalationEffort: 'xhigh',
+  defaultModel: CLI_DEFAULT_MODEL,
+  defaultEffort: 'medium',
+  escalationModel: CLI_DEFAULT_MODEL,
+  escalationEffort: 'high',
 } as const;
 
 export const LorderConfigSchema = z.strictObject({

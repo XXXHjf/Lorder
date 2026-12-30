@@ -174,6 +174,9 @@ async function serveStatic(
  */
 export async function startUiServer(options: UiServerOptions = {}): Promise<UiServerHandle> {
   const host = options.host ?? '127.0.0.1';
+  if (!['127.0.0.1', '::1', 'localhost'].includes(host.toLowerCase())) {
+    throw new Error('The local console requires a loopback host (127.0.0.1, ::1 or localhost). Use an SSH tunnel for remote access.');
+  }
   const requestedPort = options.port ?? 3855;
   const cwd = options.cwd ?? process.cwd();
   const configPath = resolveConfigPath(options.configPath ?? options.machinePaths?.configPath, cwd);
@@ -196,9 +199,13 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<UiSe
   const server = createServer(async (req, res) => {
     try {
       const { host: requestHost, origin } = req.headers;
-      const baseUrl = new URL(`http://${requestHost ?? `${host}:${requestedPort}`}`);
-      if (origin !== undefined && (req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE')
-          && (!requestHost || origin !== baseUrl.origin)) {
+      // The console can write files. Only accept local addresses, even for read-only requests.
+      if (!requestHost || !/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/i.test(requestHost)) {
+        sendJson(res, 403, { error: 'Local host required.' });
+        return;
+      }
+      const baseUrl = new URL('http://' + requestHost);
+      if ((origin !== undefined && origin !== baseUrl.origin) || req.headers['sec-fetch-site'] === 'cross-site') {
         sendJson(res, 403, { error: 'Cross-origin request forbidden.' });
         return;
       }
@@ -335,7 +342,7 @@ export async function startUiServer(options: UiServerOptions = {}): Promise<UiSe
 
       if (pathname === '/api/doctor' && req.method === 'GET') {
         const { config } = await readCurrentConfig(configPath);
-        const report = await runDoctor(config, options.env);
+        const report = await runDoctor(config, options.env, { probeConfigured: false });
         sendJson(res, 200, report);
         return;
       }

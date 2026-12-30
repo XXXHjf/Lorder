@@ -1,3 +1,4 @@
+import { CLI_DEFAULT_MODEL } from '../../config/presets.js';
 import { readdir, stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { grantCodexSandboxReadAcl } from '../acl.js';
@@ -68,7 +69,7 @@ export const codexAdapter: WorkerAdapter = {
     const args = [
       'exec', ...(mode === 'resume' ? ['resume'] : []), '--json', '--skip-git-repo-check',
       // exec resume has no -C flag. The child process already starts in workdir.
-      ...(mode === 'resume' ? [] : ['-C', workdir]), '-m', model,
+      ...(mode === 'resume' ? [] : ['-C', workdir]), ...(model === CLI_DEFAULT_MODEL ? [] : ['-m', model]),
       '-c', 'model_reasoning_effort="' + effort + '"',
       '-c', 'service_tier="' + config.guardrails.serviceTier + '"',
       '-c', 'sandbox_mode="' + sandbox + '"',

@@ -227,6 +227,16 @@ it('requires a final Codex reply, completion and zero exit after reconnection', 
   await expect(run('reconnect-nonzero')).rejects.toThrow(/exited with code 1.*Reconnecting/);
 });
 
+it.each(['codex', 'claude-code', 'antigravity'] as const)('leaves model selection to %s by default', async (worker) => {
+  const config = testConfig();
+  for (const escalation of [false, true]) {
+    const result = await runWorker(config, { worker, mode: 'inspect', prompt: 'test', workdir, escalation }, env);
+    expect(result).toMatchObject({ model: 'cli-default', effort: escalation ? 'high' : 'medium' });
+    const { args } = JSON.parse(result.output);
+    for (const flag of ['-m', '--model', 'cli-default']) expect(args).not.toContain(flag);
+  }
+});
+
 describe.each(WORKER_ADAPTER_IDS)('%s worker', (worker) => {
   it.each(WORKER_MODES)('runs %s using real stdin and reports receipt data', async (mode) => {
     const config = testConfig();
@@ -428,7 +438,8 @@ it('validates run requests and enforces the escalation effort guardrail', async 
   config.workers.custom.enabled = false;
   await expect(runWorker(config, { ...request, worker: 'custom' }, env)).rejects.toThrow('disabled');
   await expect(runWorker(config, { ...request, escalation: true, effort: 'xhigh' }, env)).rejects.toThrow('forbidEscalationXhigh');
-  await expect(runWorker(config, { ...request, model: 'GPT-Astra', effort: 'xhigh' }, env)).rejects.toThrow('forbidEscalationXhigh');
+  config.workers.codex.escalationModel = 'example-review';
+  await expect(runWorker(config, { ...request, model: 'EXAMPLE-REVIEW', effort: 'xhigh' }, env)).rejects.toThrow('forbidEscalationXhigh');
   config.workers.codex.escalationEffort = 'xhigh';
   config.guardrails.disableHeavyDesktopPlugins = false;
   const escalated = await runWorker(config, { ...request, escalation: true }, env);
@@ -518,9 +529,12 @@ it('discovers Antigravity in home before PATH and probes its real version', asyn
 
 it('passes Antigravity only external context directories and handles the NDJSON result contract', async () => {
   const config = testConfig();
+  Object.assign(config.workers.antigravity, {
+    defaultModel: 'example-high', defaultEffort: 'high', escalationModel: 'example-xhigh', escalationEffort: 'xhigh',
+  });
   const request = { worker: 'antigravity', mode: 'exec', workdir, prompt: 'test' } as const;
   const result = await runWorker(config, {
-    ...request, model: 'gemini-4-neon-high', effort: 'high', timeoutMs: 2200,
+    ...request, model: 'example-high', effort: 'high', timeoutMs: 2200,
     contextFiles: [join(workdir, 'in.txt'), join(scratch, 'a.txt'), join(scratch, 'b.txt'), join(scratch, 'other', 'c.txt')],
   }, env);
   const { args } = JSON.parse(result.output);
@@ -533,13 +547,13 @@ it('passes Antigravity only external context directories and handles the NDJSON 
     .rejects.toThrow(/agy backend failed[\s\S]*agy stderr/);
   await expect(runWorker(config, request, { ...env, FIXTURE_CASE: 'incomplete' })).rejects.toThrow('missing result');
   await expect(runWorker(config, { ...request, escalation: true }, env))
-    .resolves.toMatchObject({ model: 'gemini-4-neon-high', effort: 'high' });
+    .resolves.toMatchObject({ model: 'example-high', effort: 'high' });
   config.guardrails.forbidEscalationXhigh = false;
   await expect(runWorker(config, { ...request, escalation: true }, env))
-    .resolves.toMatchObject({ model: 'gemini-4-neon-xhigh', effort: 'xhigh' });
-  await expect(runWorker(config, { ...request, model: 'gemini-4-neon-high', effort: 'medium' }, env))
+    .resolves.toMatchObject({ model: 'example-xhigh', effort: 'xhigh' });
+  await expect(runWorker(config, { ...request, model: 'example-high', effort: 'medium' }, env))
     .rejects.toThrow('Explicit --effort conflicts');
-  await expect(runWorker(config, { ...request, model: 'gemini-4-neon-max' }, env))
+  await expect(runWorker(config, { ...request, model: 'example-max' }, env))
     .resolves.toMatchObject({ effort: 'xhigh' });
 });
 

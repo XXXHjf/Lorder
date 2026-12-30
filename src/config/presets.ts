@@ -77,11 +77,13 @@ export const DELEGATION_PRESETS = {
   },
 } as const satisfies Record<PresetLevel, DelegationSettings>;
 
+// A sentinel handled by the built-in adapters. Never pass it as a model ID to a CLI.
+export const CLI_DEFAULT_MODEL = 'cli-default';
+
 export const MODEL_PRESETS = {
-  codex: ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-5.3-codex', 'gpt-5.4', 'gpt-5.2-codex', 'gpt-5-codex', 'o3'],
-  'claude-code': ['claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5', 'sonnet', 'opus'],
-  antigravity: ['gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-neon-medium', 'gemini-4-neon-low',
-    'gemini-4-carbon-high', 'gemini-4-hydrogen-high'],
+  codex: [CLI_DEFAULT_MODEL, 'gpt-5.4', 'gpt-5.3-codex', 'gpt-5.2-codex', 'gpt-5-codex', 'o3'],
+  'claude-code': [CLI_DEFAULT_MODEL, 'sonnet', 'opus', 'claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5'],
+  antigravity: [CLI_DEFAULT_MODEL],
   custom: ['custom-default', 'deepseek-coder', 'qwen3-coder', 'gemini-2.5-pro'],
 } as const;
 
@@ -127,9 +129,9 @@ export function createDefaultConfig({
       codex: {
         enabled: true,
         binaryPath: '',
-        defaultModel: MODEL_PRESETS.codex[0],
-        defaultEffort: 'xhigh',
-        escalationModel: MODEL_PRESETS.codex[1],
+        defaultModel: CLI_DEFAULT_MODEL,
+        defaultEffort: 'medium',
+        escalationModel: CLI_DEFAULT_MODEL,
         escalationEffort: 'high',
         disabledPlugins: [
           'computer-use@openai-bundled',
@@ -141,18 +143,18 @@ export function createDefaultConfig({
       'claude-code': {
         enabled: true,
         binaryPath: '',
-        defaultModel: MODEL_PRESETS['claude-code'][0],
-        defaultEffort: 'high',
-        escalationModel: MODEL_PRESETS['claude-code'][1],
+        defaultModel: CLI_DEFAULT_MODEL,
+        defaultEffort: 'medium',
+        escalationModel: CLI_DEFAULT_MODEL,
         escalationEffort: 'high',
       },
       antigravity: {
         enabled: true,
         binaryPath: '',
-        defaultModel: MODEL_PRESETS.antigravity[0],
-        defaultEffort: 'high',
-        escalationModel: MODEL_PRESETS.antigravity[1],
-        escalationEffort: 'xhigh',
+        defaultModel: CLI_DEFAULT_MODEL,
+        defaultEffort: 'medium',
+        escalationModel: CLI_DEFAULT_MODEL,
+        escalationEffort: 'high',
       },
       custom: {
         enabled: false,

@@ -100,13 +100,14 @@ describe('delegation presets', () => {
     const { domains, thresholds } = createDefaultConfig().delegation;
     const reversed = Object.fromEntries(Object.entries(domains).reverse()) as typeof domains;
     expect(detectDelegationLevel(reversed, thresholds)).toBe('L2');
-    expect(MODEL_PRESETS).toEqual({
-      codex: ['gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-5.3-codex', 'gpt-5.4', 'gpt-5.2-codex', 'gpt-5-codex', 'o3'],
-      'claude-code': ['claude-sonnet-4-6', 'claude-opus-4-6', 'claude-haiku-4-5', 'sonnet', 'opus'],
-      antigravity: ['gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-neon-medium', 'gemini-4-neon-low',
-        'gemini-4-carbon-high', 'gemini-4-hydrogen-high'],
-      custom: ['custom-default', 'deepseek-coder', 'qwen3-coder', 'gemini-2.5-pro'],
-    });
+    const { workers } = createDefaultConfig();
+    for (const id of ['codex', 'claude-code', 'antigravity'] as const) {
+      expect(MODEL_PRESETS[id][0]).toBe('cli-default');
+      expect(workers[id]).toMatchObject({
+        defaultModel: 'cli-default', defaultEffort: 'medium', escalationModel: 'cli-default', escalationEffort: 'high',
+      });
+    }
+    expect(MODEL_PRESETS.custom[0]).toBe('custom-default');
   });
 
   it('keeps the example byte-identical to the default config and uses the default choices', async () => {

@@ -31,7 +31,7 @@ async function checkTool(
     unavailable.executable = executable;
 
     if (!checkVersion) {
-      return { id, executable, source, available: true, version: null, details: 'Configured command found.' };
+      return { id, executable, source, available: true, version: null, details: 'Configured command found. Version was not checked.' };
     }
     const result = await spawnWithStdin({
       executable, args: ['--version'], cwd: process.cwd(), env, timeoutMs: 5000,
@@ -48,7 +48,11 @@ async function checkTool(
   }
 }
 
-export async function runDoctor(config: LorderConfig = createDefaultConfig(), env = process.env): Promise<DoctorReport> {
+export async function runDoctor(
+  config: LorderConfig = createDefaultConfig(),
+  env = process.env,
+  { probeConfigured = true }: { probeConfigured?: boolean } = {},
+): Promise<DoctorReport> {
   const codexPath = config.workers.codex.binaryPath.trim();
   const claudePath = config.workers['claude-code'].binaryPath.trim();
   const agyPath = config.workers.antigravity.binaryPath.trim();
@@ -61,9 +65,9 @@ export async function runDoctor(config: LorderConfig = createDefaultConfig(), en
       const executable = await findExecutableInPath('git', env);
       return executable ? { executable, source: 'path' } : null;
     }, env),
-    checkTool('codex', () => resolveCodexBinary(codexPath, env), env, codexPath),
-    checkTool('claude-code', () => resolveClaudeBinary(claudePath, env), env, claudePath),
-    checkTool('antigravity', () => resolveAntigravityBinary(agyPath, env), env, agyPath),
+    checkTool('codex', () => resolveCodexBinary(codexPath, env), env, codexPath, probeConfigured || !codexPath),
+    checkTool('claude-code', () => resolveClaudeBinary(claudePath, env), env, claudePath, probeConfigured || !claudePath),
+    checkTool('antigravity', () => resolveAntigravityBinary(agyPath, env), env, agyPath, probeConfigured || !agyPath),
     checkTool('custom', async () => {
       const executable = customCommand ? await resolveConfiguredExecutable(customCommand, customEnv) : null;
       return executable ? { executable, source: 'configured' } : null;

@@ -4,3 +4,6 @@ dist/
 *.log
 交接文档.md
 LORDER_SCORE_*.md
+/lorder.config.json
+/PROGRESS.md
+*.tgz

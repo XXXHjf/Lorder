@@ -1,3 +1,4 @@
+import { CLI_DEFAULT_MODEL } from '../../config/presets.js';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { EFFORT_LEVELS } from '../../config/schema.js';
@@ -81,7 +82,7 @@ export const antigravityAdapter: WorkerAdapter = {
     const { executable } = binary;
     const modelName = model.toLowerCase();
     const modelEffort = modelName.endsWith('-max') ? 'xhigh' : EFFORT_LEVELS.find((level) => modelName.endsWith(`-${level}`));
-    const args = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--model', model, '--disable-slash-commands'];
+    const args = ['--input-format', 'stream-json', '--output-format', 'stream-json', ...(model === CLI_DEFAULT_MODEL ? [] : ['--model', model]), '--disable-slash-commands'];
     if (modelEffort === undefined) args.push('--effort', effort);
     if (mode === 'resume') args.push('--conversation', ctx.sessionId!);
     if (sandbox === 'read-only') args.push('--settings', readOnlySettings);
