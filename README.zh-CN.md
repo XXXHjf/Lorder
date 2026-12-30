@@ -13,8 +13,10 @@
 安装 [Node.js](https://nodejs.org/) 22.19 或更新版本。在空目录中试用，无需申请模型密钥。
 
 ```sh
-npx lorder ui
+npx --allow-remote=root https://github.com/XXXHjf/Lorder/releases/download/v0.1.0/lorder-0.1.0.tgz ui
 ```
+
+若 npm 已提供 [lorder 0.1.0](https://www.npmjs.com/package/lorder/v/0.1.0)，也可以直接运行 `npx lorder ui`。
 
 打开终端显示的地址，默认是 [127.0.0.1:3855](http://127.0.0.1:3855)。按 `Ctrl+C` 停止。如果网络不便直连，可[下载安装包](https://github.com/XXXHjf/Lorder/releases/download/v0.1.0/lorder-0.1.0.tgz)，在下载目录执行 `npx ./lorder-0.1.0.tgz ui`。
 
@@ -26,7 +28,7 @@ npx lorder ui
 
 ### 从终端使用
 
-要长期使用导出的 `lorder run` 命令，请运行 `npm install -g lorder`，并确保客户端能在 PATH 中找到 `lorder`。在可信项目目录中尝试以下命令。
+要长期使用导出的 `lorder run` 命令，请下载上方安装包并执行 `npm install -g ./lorder-0.1.0.tgz`，并确保客户端能在 PATH 中找到 `lorder`。在可信项目目录中尝试以下命令。
 
 ```sh
 lorder init --lang zh-CN

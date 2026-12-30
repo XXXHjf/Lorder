@@ -13,8 +13,10 @@ For example, let the main agent fix a typo, hand a multi-file refactor to a sepa
 Install [Node.js](https://nodejs.org/) 22.19 or newer. Try the console in an empty directory. No model credentials are needed for this walkthrough.
 
 ```sh
-npx lorder ui
+npx --allow-remote=root https://github.com/XXXHjf/Lorder/releases/download/v0.1.0/lorder-0.1.0.tgz ui
 ```
+
+Once [lorder 0.1.0](https://www.npmjs.com/package/lorder/v/0.1.0) is available on npm, the shorter command is `npx lorder ui`.
 
 Open the URL printed in the terminal, normally [127.0.0.1:3855](http://127.0.0.1:3855). Press `Ctrl+C` to stop. You can also [download the package](https://github.com/XXXHjf/Lorder/releases/download/v0.1.0/lorder-0.1.0.tgz) and run `npx ./lorder-0.1.0.tgz ui` from the download directory.
 
@@ -26,7 +28,7 @@ Open the URL printed in the terminal, normally [127.0.0.1:3855](http://127.0.0.1
 
 ### From the terminal
 
-To use the generated `lorder run` commands regularly, run `npm install -g lorder` and ensure your client can find `lorder` on PATH. In a trusted project directory, try these commands.
+To use the generated `lorder run` commands regularly, download the tarball above, run `npm install -g ./lorder-0.1.0.tgz` and ensure your client can find `lorder` on PATH. In a trusted project directory, try these commands.
 
 ```sh
 lorder init
