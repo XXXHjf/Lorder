@@ -1,8 +1,13 @@
 {
   "name": "lorder",
   "version": "0.1.0",
-  "description": "Single-config commander/worker delegation compiler, cross-platform CLI worker runner, and bilingual local web console.",
+  "description": "Write one delegation policy for Codex, Claude Code, Antigravity and Cursor, then preview rules and run local CLI workers.",
   "license": "MIT",
+  "homepage": "https://github.com/XXXHjf/Lorder#readme",
+  "bugs": { "url": "https://github.com/XXXHjf/Lorder/issues" },
+  "keywords": [
+    "ai-agents", "delegation", "codex", "claude-code", "antigravity", "cursor", "cli", "agent-orchestration"
+  ],
   "type": "module",
   "repository": {
     "type": "git",
