@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +14,8 @@ const args = process.argv.slice(2);
 assert(args.length === 0 || (args.length === 1 && args[0] === '--skip-build'),
   'Use npm run test:package -- --skip-build to check an existing build.');
 
-const scratch = await mkdtemp(join(tmpdir(), 'lorder package-'));
+// Node reports the physical cwd. macOS exposes its temp directory through /var -> /private/var.
+const scratch = await mkdtemp(join(await realpath(tmpdir()), 'lorder package-'));
 const installDir = join(scratch, 'install');
 const workspace = join(scratch, 'workspace');
 const uiWorkspace = join(scratch, 'empty workspace');
