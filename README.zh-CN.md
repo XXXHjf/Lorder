@@ -1,51 +1,48 @@
 # Lorder
 
-[English](./README.md) | [简体中文](./README.zh-CN.md)
+[English](./README.md) · **简体中文** · [下载首发版](https://github.com/XXXHjf/Lorder/releases/tag/v0.1.0)
 
-**Lorder** 是一个面向「主控 + 工兵」AI 研发工作流的单配置编译器、跨平台多工兵 CLI 运行器与中英双语本地控制台。
+给 Codex、Claude Code、Antigravity 和 Cursor 写一套分工规则。选好哪些事由主控直接做、哪些交给工兵、何时需要独立审查，Lorder 就能生成四套客户端各自认识的文件。
 
-维护一份 `lorder.config.json`，或通过 Web 控制台调整配置，即可为 `antigravity`、`codex`、`claude-code` 和 `cursor` 四个主控宿主导出规则和 Skill。工兵运行器支持 `codex`、`claude-code`、`antigravity` 和 `custom` 四个适配器。
+例如，主控可以自己改一处文案，把跨文件重构交给另一条 CLI，再让独立工兵只读审查。你可以只导出规则，也可以用 `lorder run` 启动本机已有的执行器。Cursor 只支持导出规则。
 
-## 与 T3 Code / Orca 的互补定位
-
-**T3 Code** 与 **Orca** 等开源桌面壳已经把多窗口聊天前端、Git Worktree 隔离和可视化 Diff 审批做得十分成熟。**Lorder 不重造重型桌面客户端或聊天壳**，而是聚焦于轻量、可组合的三件事，与你的原生 Agent 环境互补：
-
-1. **单一配置源编译**。从一份经过校验的 `lorder.config.json` 为 Antigravity、Codex、Claude Code 和 Cursor 生成规则与 Skill。
-2. **委派策略**。可按任务性质派工，也可指定领域分工和硬阈值。
-3. **跨平台多工兵运行器**。可通过 Codex CLI、Claude Code CLI、Antigravity CLI（`agy`）或自定义命令运行 `exec`、`resume`、`inspect`、`review` 四种模式。
+![从调整委派策略到预览并编译规则](https://raw.githubusercontent.com/XXXHjf/Lorder/v0.1.0/docs/media/workflow.gif)
 
 ## 快速开始
 
-### 环境要求
+安装 [Node.js](https://nodejs.org/) 22.19 或更新版本。在空目录中试用，无需申请模型密钥。
 
-- **Node.js** `>= 22`（已在 Node `v26.13.1` 验证）
-- **Git**（用于 `--worktree` 隔离与代码检查）
-- 若需执行 `lorder run`，至少安装一个本地工兵 CLI（`codex`、`claude`、`agy` 或自定义命令）
-
-### 安装与构建
-
-```bash
-npm install
-npm run build
+```sh
+npx lorder ui
 ```
 
-### 初始化、调参并编译导出
+打开终端显示的地址，默认是 [127.0.0.1:3855](http://127.0.0.1:3855)。按 `Ctrl+C` 停止。如果网络不便直连，可[下载安装包](https://github.com/XXXHjf/Lorder/releases/download/v0.1.0/lorder-0.1.0.tgz)，在下载目录执行 `npx ./lorder-0.1.0.tgz ui`。
 
-```bash
-# 1. 生成默认配置 lorder.config.json（按任务性质派工、英文规则）
-node dist/cli.js init
+1. 在右上角切换到中文。界面语言和导出的规则语言可以分别选择。
+2. 保持默认的自适应分工，或选择严格模式并调整各领域的分工。
+3. 打开预览，切换四个客户端查看文件。点「保存并编译项目草稿」，检查 `lorder.config.json` 和 `dist/exports/`。这一步不激活预设，也不调用模型。
 
-# 2. 启动中英双语本地 Web 控制台（默认 http://127.0.0.1:3855）
-node dist/cli.js ui
+![委派策略、审查条件与工兵规则](https://raw.githubusercontent.com/XXXHjf/Lorder/v0.1.0/docs/media/delegation.png)
 
-# 3. 编译宿主规则到 ./dist/exports/
-node dist/cli.js compile
+### 从终端使用
 
-# 4. 真实探测本机可用环境与工兵 CLI
-node dist/cli.js doctor --json
+要长期使用导出的 `lorder run` 命令，请运行 `npm install -g lorder`，并确保客户端能在 PATH 中找到 `lorder`。在可信项目目录中尝试以下命令。
+
+```sh
+lorder init --lang zh-CN
+lorder compile
+lorder doctor --json
 ```
 
-完整配置字段可参考示例模板 [`lorder.config.example.json`](./lorder.config.example.json)。
+已有配置时跳过 `init`。可先查看[默认配置](./lorder.config.example.json)。`doctor` 会探测本机工具及其版本。控制台只检查项目指定的可执行文件是否存在，手动运行 `lorder doctor` 才会向这些内置执行器发送 `--version`。
+
+实际派工需要先安装所选 CLI 并登录，可能产生模型费用。以下示例让 Codex 只读检查当前项目。
+
+```sh
+lorder run --worker codex --mode inspect --workdir . --prompt "找出测试入口，列出能验证改动的命令。"
+```
+
+三个内置执行器默认使用 `cli-default`，即沿用各自 CLI 的模型设置。常规任务使用 `medium`，升级任务使用 `high`。需要指定模型时，填写账号可用的模型 ID，或使用 `--model`。
 
 ## 委派策略
 
@@ -73,6 +70,7 @@ node dist/cli.js doctor --json
 ## CLI 命令参考
 
 ```text
+lorder --version
 lorder init [--config <path>] [--level L1|L2|L3|L4] [--lang en|zh-CN] [--force]
 lorder compile [--config <path>] [--out <dir>]
 lorder doctor [--config <path>] [--json]
@@ -91,7 +89,7 @@ lorder preset delete <id> [--presets-file <path>] [--json]
 lorder ui [--host <host>] [--port <port>] [--config <path>] [--out <dir>]
 ```
 
-- `lorder ui` 默认监听 `127.0.0.1:3855`，可通过 `--port` 与 `--host` 按需覆盖。
+- `lorder ui` 默认监听 `127.0.0.1:3855`，仅支持本机回环地址。端口冲突时用 `--port 0` 自动选择空闲端口。远程使用请走 SSH 隧道。
 - 短任务用 `--prompt`，长任务单用 `--prompt-file`，两者选一。`lorder run` 通过 UTF-8 `stdin` 将提示词传给工兵。
 - 派工无需控制台常驻。工兵失败时最多返回 2,000 个字符的诊断信息，正常交付正文保留完整。切换主控后请在对应客户端新开会话，加载新角色规则。
 - `exec` 允许编辑，`inspect` 和 `review` 只读。`--mode resume --session <id>` 继承同一工作目录、同一工兵、同一会话在 `LORDER_HOME/sessions` 下保存的权限。未知会话默认只读，仅在明确授权写入后才用 `--resume-write` 转为可写。
@@ -108,9 +106,15 @@ lorder ui [--host <host>] [--port <port>] [--config <path>] [--out <dir>]
 
 同仓库并行编辑需要隔离时，给 Codex 工兵显式传入 `--mode exec --worktree`。其他工兵请使用独立目录或串行编辑。单次任务不会自动创建工作树。
 
+**预设会改动本机配置。** 普通试用到编译为止即可。仅在确实要切换角色时运行 `preset use`。已有同名技能或冲突的旧版插件时，先核对提示，保留自己的内容。若 Codex 的技能已由 AgentEnv Hub 托管，请显式设置 `AGENT_ENV_HUB_CLI` 或 `AGENT_ENV_HUB_SCAN_URL` 后再同步。同步会触发 Hub 自身的扫描。
+
+激活时可能写入项目配置和导出目录、`$LORDER_HOME/active.config.json`（默认位于 `~/.lorder`）、Codex 的 `AGENTS.md` 标记区块和 `lorder-worker` 技能、Antigravity 的 Lorder 插件及开关。只有显式指定 Codex 模型或思考强度时才调整对应的 `config.toml` 设置。通过 npx 激活的技能使用固定版本命令，首次调用时 npm 可能询问是否下载。
+
+![预览四种客户端的规则和技能文件](https://raw.githubusercontent.com/XXXHjf/Lorder/v0.1.0/docs/media/preview.png)
+
 ## 导入宿主产物
 
-运行 `node dist/cli.js compile` 后，产物会写入 `./dist/exports/`（可用 `--out <dir>` 覆盖）：
+运行 `lorder compile` 后，产物会写入 `./dist/exports/`（可用 `--out <dir>` 覆盖）：
 
 ### 1. Antigravity
 
@@ -145,22 +149,17 @@ lorder ui [--host <host>] [--port <port>] [--config <path>] [--out <dir>]
 
 将 `.cursor/rules/lorder.mdc` 复制到项目 `.cursor/rules/` 目录即可自动加载。
 
-## Web 控制台能力
-
-执行 `node dist/cli.js ui` 打开本地控制台：
-- **委派策略与规则**。可选择策略、配置审查和工兵约定，也可在严格模式下选择档位、调整领域分工和阈值。
-- **预设**。切换已保存的主控与工兵配置，检查本机的角色和委派冲突。
-- **工兵、模型与护栏**。四个适配器均支持选择模型预设或手动输入模型 ID。可设置计费档位、桌面插件、`--worktree` 隔离和攻坚思考深度上限。
-- **多宿主预览与编译**。实时预览 Antigravity、Codex、Claude Code 和 Cursor 的中英文产物，确认后保存配置并编译。
-- **本地环境体检（Doctor）**。探测 Node、Git、Codex、Claude Code、Antigravity CLI（`agy`）与自定义命令的可用状态和版本号。
-- **中英双语切换**：右上角随时一键切换 `EN` / `中文`。
-
 ## 开发与测试
 
-```bash
+```sh
+git clone https://github.com/XXXHjf/Lorder.git
+cd Lorder
+npm ci
 npm run typecheck
-npm run build
 npm test
+npm run build
+npm run test:package -- --skip-build
+node dist/cli.js ui
 ```
 
 ## 开源协议
