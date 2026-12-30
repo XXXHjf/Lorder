@@ -189,12 +189,12 @@ export function ruleDescription(language: RuleLanguage): string {
   return translator(language)('Lorder rules for delegation, worker tasks, and review.', 'Lorder 的任务委派、工兵执行和审查规则。');
 }
 
-export function renderWorkerSkill(config: LorderConfig, { invokePrefix = 'lorder run' }: { invokePrefix?: string } = {}): string {
-  const t = translator(config.ruleLanguage);
+function workerSkillHeader(language: RuleLanguage): string[] {
+  const t = translator(language);
   const description = t('Prepare a worker brief and invoke Lorder for implementation, inspection, or review.',
     '编写工兵任务单，并通过 Lorder 执行修改、排查或审查。');
 
-  const header = [
+  return [
     '---',
     'name: lorder-worker',
     `description: ${JSON.stringify(description)}`,
@@ -202,6 +202,18 @@ export function renderWorkerSkill(config: LorderConfig, { invokePrefix = 'lorder
     '',
     t('# Lorder worker', '# Lorder 工兵'),
     '',
+  ];
+}
+
+export function isLorderWorkerSkill(content: string): boolean {
+  const normalized = content.replace(/\r\n/g, '\n');
+  return (['en', 'zh-CN'] as const).some(language => normalized.startsWith(workerSkillHeader(language).join('\n') + '\n'));
+}
+
+export function renderWorkerSkill(config: LorderConfig, { invokePrefix = 'lorder run' }: { invokePrefix?: string } = {}): string {
+  const t = translator(config.ruleLanguage);
+  const header = [
+    ...workerSkillHeader(config.ruleLanguage),
     ...(config.guardrails.worktreeIsolation ? [t(...parallelEdits), ''] : []),
   ];
 

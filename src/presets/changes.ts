@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, rm, rmdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { saveConfigFile } from '../config/io.js';
 import type { LorderConfig } from '../config/schema.js';
@@ -7,8 +7,10 @@ export function isAbsent(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOENT';
 }
 
-async function previousBytes(path: string) {
+export async function previousBytes(path: string) {
   try {
+    const info = await lstat(path);
+    if (!info.isFile() || info.nlink !== 1) throw new Error(`Refusing to modify linked or non-regular file "${path}".`);
     return await readFile(path);
   } catch (error) {
     if (isAbsent(error)) return null;
@@ -61,16 +63,15 @@ export class ActivationChanges {
 
   async removeLocalSkill(path: string) {
     const before = await previousBytes(path);
-    if (before !== null) {
-      await rm(path);
-      this.onRollback(() => writeFile(path, before));
-    }
+    if (before === null) return;
+    await rm(path);
+    this.onRollback(() => writeFile(path, before));
     const dir = dirname(path);
     try {
       await rmdir(dir);
       this.onRollback(() => mkdir(dir));
     } catch (error) {
-      if (!isAbsent(error)) throw error;
+      if ((error as NodeJS.ErrnoException).code !== 'ENOTEMPTY' && !isAbsent(error)) throw error;
     }
   }
 

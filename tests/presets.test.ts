@@ -1,6 +1,7 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { renderWorkerSkill } from '../src/compiler/shared.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   activatePreset, applyDelegationPreset, auditMachineState, createDefaultConfig, DEFAULT_CODEX_WORKER_BLOCK, deletePreset,
@@ -92,18 +93,18 @@ describe('surgical configuration edits', () => {
   });
 
   it.each(['"', "'"])('updates TOML keys quoted with %j in place', (quote) => {
-    const content = `${quote}model${quote} = "gpt-6.2-sol" # keep\n`
-      + `${quote}model_reasoning_effort${quote} = 'medium'\n[profiles.demo]\n${quote}model${quote} = "gpt-6.2-sol"\n`;
-    expect(readTopLevelTomlKeys(content)).toEqual({ model: 'gpt-6.2-sol', model_reasoning_effort: 'medium' });
-    const updates = { model: 'gpt-6.3-astra', model_reasoning_effort: 'high' };
+    const content = `${quote}model${quote} = "example-standard" # keep\n`
+      + `${quote}model_reasoning_effort${quote} = 'medium'\n[profiles.demo]\n${quote}model${quote} = "example-standard"\n`;
+    expect(readTopLevelTomlKeys(content)).toEqual({ model: 'example-standard', model_reasoning_effort: 'medium' });
+    const updates = { model: 'example-review', model_reasoning_effort: 'high' };
     const patched = upsertTopLevelTomlKeys(content, updates);
-    expect(patched).toBe(content.replace('"gpt-6.2-sol"', '"gpt-6.3-astra"').replace("'medium'", '"high"'));
+    expect(patched).toBe(content.replace('"example-standard"', '"example-review"').replace("'medium'", '"high"'));
     expect(readTopLevelTomlKeys(patched)).toEqual(updates);
   });
 
   it.each(['\n', '\r\n'])('replaces or removes only the legacy and marked Markdown sections (%j)', (eol) => {
     const before = `# Before${eol}Keep exactly.  ${eol}${eol}`;
-    const legacy = `# 后台工兵执行边界（受主控派活时）${eol}${eol}Old worker rules.`;
+    const legacy = DEFAULT_CODEX_WORKER_BLOCK.replace(/\n/g, eol);
     const after = `${eol}${eol}## Personal notes${eol}Keep this too.`;
     expect(extractLegacyCodexWorkerBlock(before + legacy + after)).toBe(legacy);
     const updated = reconcileMarkerBlock(before + legacy + after, '# New rules\n\nNew content.');
@@ -113,18 +114,23 @@ describe('surgical configuration edits', () => {
     expect(reconcileMarkerBlock(before + legacy + after, null)).toBe(before + after);
     expect(extractMarkerBlock(reconcileMarkerBlock(before + after, 'Appended'))).toBe('Appended');
     expect(reconcileMarkerBlock(reconcileMarkerBlock(before, 'Appended'), null)).toBe(before);
+    const custom = `# 后台工兵执行边界（受主控派活时）${eol}${eol}Personal rules.${eol}`;
+    expect(extractLegacyCodexWorkerBlock(custom)).toBeNull();
+    expect(reconcileMarkerBlock(custom, null)).toBe(custom);
+    expect(reconcileMarkerBlock(custom, 'Appended').startsWith(custom)).toBe(true);
+    expect(reconcileMarkerBlock(legacy + eol + eol + 'Personal note.', null)).toBe(eol + eol + 'Personal note.');
   });
 });
 
 describe('preset activation', () => {
   let dir: string;
-  let options: { cwd: string; homeDir: string; lorderHome: string; lorderCliPath: string; hubScanUrl: string | null };
+  let options: { cwd: string; homeDir: string; lorderHome: string; lorderCliPath: string; hubScanUrl: string | null; env: NodeJS.ProcessEnv };
   let paths: ReturnType<typeof resolveMachinePaths>;
 
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), 'lorder-machine-test-'));
     options = { cwd: dir, homeDir: join(dir, 'simulated home'), lorderHome: join(dir, 'lorder home'),
-      lorderCliPath: join(dir, 'bin with spaces', 'cli.js'), hubScanUrl: null };
+      lorderCliPath: join(dir, 'bin with spaces', 'cli.js'), hubScanUrl: null, env: {} };
     paths = resolveMachinePaths({ ...options, env: {} });
   });
 
@@ -134,11 +140,15 @@ describe('preset activation', () => {
   });
 
   it('switches between both commander roles, legacy and disabled plugins, and keeps unrelated settings', async () => {
-    const geminiBase = { unrelated: { enabled: true }, plugins: { thirdParty: { enabled: true, note: 'preserve' }, 'codex-commander': { channel: 'stable' } } };
+    const geminiBase = {
+      unrelated: { enabled: true },
+      plugins: { thirdParty: { enabled: true, note: 'preserve' }, 'codex-commander': { channel: 'stable', enabled: false } },
+    };
     const legacy = `${DEFAULT_CODEX_WORKER_BLOCK.replace(/\n/g, '\r\n')}\r\n\r\n# User section\r\nPreserve exactly.  \r\n`;
     const tables = '[mcp_servers.demo]\r\ncommand = "demo"\r\n[projects.sample]\r\nmodel = "nested"\r\n';
     await writeFixture(paths.geminiConfigPath, JSON.stringify(geminiBase));
-    await writeFixture(join(paths.geminiCodexCommanderPluginDir, 'plugin.json'), '{}');
+    const legacyManifest = join(paths.geminiCodexCommanderPluginDir, 'plugin.json');
+    await writeFixture(legacyManifest, '{"custom":"private plugin"}');
     await writeFixture(paths.codexAgentsPath, legacy);
     await writeFixture(paths.codexConfigPath, `model = 'initial' # keep\r\n${tables}`);
 
@@ -154,6 +164,8 @@ describe('preset activation', () => {
 
     expect((await activatePreset(codex, options)).audit).toMatchObject({ ok: true, activePresetId: 'codex' });
     expect(await readFile(skill, 'utf8')).toContain(`${invokePrefix} --mode exec`);
+    const localNotes = join(dirname(skill), 'notes.txt');
+    await writeFixture(localNotes, 'personal notes');
     const rules = extractMarkerBlock(await readFile(paths.codexAgentsPath, 'utf8'));
     expect(rules).toContain('`lorder-worker`');
     expect(rules).not.toContain(invokePrefix);
@@ -163,6 +175,7 @@ describe('preset activation', () => {
     expect(await loadConfigFile(paths.configPath)).toEqual(agy.config);
     expect(await loadConfigFile(paths.activeGlobalConfigPath)).toEqual(agy.config);
     await expect(readFile(skill, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(localNotes, 'utf8')).toBe('personal notes');
     expect(await readFile(join(paths.geminiLorderPluginDir, 'skills', 'lorder-worker', 'SKILL.md'), 'utf8')).toContain(invokePrefix);
     const agents = await readFile(paths.codexAgentsPath, 'utf8');
     expect(extractMarkerBlock(agents)?.replace(/\r\n/g, '\n')).toBe(DEFAULT_CODEX_WORKER_BLOCK);
@@ -176,8 +189,102 @@ describe('preset activation', () => {
     agy.activation.codexWorkerBlock = '# Custom boundary\nOnly use the assigned files.';
     expect((await activatePreset(agy, options)).audit.observed.antigravityPlugins).toEqual({ 'codex-commander': true, lorder: false });
     expect(extractMarkerBlock(await readFile(paths.codexAgentsPath, 'utf8'))?.replace(/\r\n/g, '\n')).toBe(agy.activation.codexWorkerBlock);
+    const legacyEnabled = await readFile(paths.geminiConfigPath, 'utf8');
+    await expect(activatePreset(makePreset('cursor'), options)).rejects.toThrow('Disable it in Antigravity');
+    expect(await readFile(paths.geminiConfigPath, 'utf8')).toBe(legacyEnabled);
+    expect(await readFile(legacyManifest, 'utf8')).toBe('{"custom":"private plugin"}');
+    await writeFixture(paths.geminiConfigPath, JSON.stringify(geminiBase));
     expect((await activatePreset(makePreset('cursor'), options)).audit).toMatchObject({ ok: true, observed: { codexAgentsMd: { hasMarker: false } } });
     expect((await activatePreset(codex, options)).audit.ok).toBe(true);
+  });
+
+  it('uses the portable CLI without Hub or a global CLI path', async () => {
+    const result = await activatePreset(makePreset('codex'), { ...options, lorderCliPath: null });
+    expect(result.audit.ok).toBe(true);
+    expect(result.actions).toContain('Make the lorder CLI available on the commander host PATH to use the installed worker skill.');
+    expect(await readFile(join(paths.codexSkillsDir, 'lorder-worker', 'SKILL.md'), 'utf8'))
+      .toContain(`lorder run --config "${paths.activeGlobalConfigPath}"`);
+    await expect(readFile(paths.agentEnvHubScopesPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readFile(paths.geminiConfigPath)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('pins the package version in a generated npx skill without storing the cache path', async () => {
+    const originalArgv = process.argv;
+    const cli = join(dir, 'npm-cache', '_npx', 'random-cache-key', 'node_modules', 'lorder', 'dist', 'cli.js');
+    const { name, version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+    process.argv = [process.execPath, cli];
+    try {
+      const result = await activatePreset(makePreset('antigravity'), { ...options, lorderCliPath: null });
+      expect(result.audit.ok).toBe(true);
+      const installed = await readFile(join(paths.geminiLorderPluginDir, 'skills', 'lorder-worker', 'SKILL.md'), 'utf8');
+      expect(installed).toContain(`npx ${name}@${version} run --config "${paths.activeGlobalConfigPath}"`);
+      expect(installed).not.toContain('random-cache-key');
+    } finally {
+      process.argv = originalArgv;
+    }
+  });
+
+  it('does not probe localhost or run a neighboring Hub CLI without explicit configuration', async () => {
+    const cwd = join(dir, 'project');
+    await mkdir(cwd);
+    await writeFixture(join(dir, 'agent-env-hub', 'dist', 'server', 'cli.js'), 'throw new Error("unexpected CLI invocation");');
+    const original = '{"other":{"mode":"global"}}';
+    await writeFixture(paths.agentEnvHubScopesPath, original);
+    const scan = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}'));
+    expect(resolveMachinePaths({ cwd, homeDir: options.homeDir, env: {} })).toMatchObject({
+      agentEnvHubCliPath: null, hubScanUrl: null,
+    });
+    await expect(activatePreset(makePreset('codex'), { ...options, cwd, hubScanUrl: undefined })).rejects.toThrow('AGENT_ENV_HUB_CLI');
+    expect(scan).not.toHaveBeenCalled();
+    expect(await readFile(paths.agentEnvHubScopesPath, 'utf8')).toBe(original);
+    await expect(readFile(paths.codexAgentsPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readFile(paths.activeGlobalConfigPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readdir(paths.agentEnvHubSkillsDir)).rejects.toMatchObject({ code: 'ENOENT' });
+
+    expect((await activatePreset(makePreset('cursor'), { ...options, cwd })).audit.ok).toBe(true);
+    expect(scan).not.toHaveBeenCalled();
+    expect(await readFile(paths.agentEnvHubScopesPath, 'utf8')).toBe(original);
+  });
+
+  it('preserves private same-name local skills, linked files, and an unrelated Antigravity plugin', async () => {
+    const localDir = join(paths.codexSkillsDir, 'lorder-worker');
+    const localSkill = join(localDir, 'SKILL.md');
+    const original = '# Personal skill';
+    await writeFixture(localSkill, original);
+    for (const host of ['codex', 'cursor'] as const) {
+      await expect(activatePreset(makePreset(host), options)).rejects.toThrow('does not appear to be managed by Lorder');
+      expect(await readFile(localSkill, 'utf8')).toBe(original);
+    }
+
+    const target = join(dir, 'linked');
+    await writeFixture(join(target, 'SKILL.md'), original);
+    await rm(localSkill);
+    await rm(localDir, { recursive: true });
+    await symlink(target, localDir, process.platform === 'win32' ? 'junction' : 'dir');
+    await expect(activatePreset(makePreset('codex'), options)).rejects.toThrow('without its AgentEnv Hub registration');
+    expect(await readFile(join(target, 'SKILL.md'), 'utf8')).toBe(original);
+    await rm(localDir, { force: true });
+
+    const customPlugin = join(paths.geminiLorderPluginDir, 'plugin.json');
+    await writeFixture(customPlugin, '{"name":"personal-plugin"}');
+    await expect(activatePreset(makePreset('antigravity'), options)).rejects.toThrow('does not appear to be a Lorder plugin export');
+    await expect(activatePreset(makePreset('codex'), options)).rejects.toThrow('belongs to a different plugin');
+    expect(await readFile(customPlugin, 'utf8')).toBe('{"name":"personal-plugin"}');
+    await expect(readFile(paths.geminiConfigPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readFile(paths.activeGlobalConfigPath)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('refuses to write through a hard-linked Codex configuration', async () => {
+    const target = join(dir, 'personal.toml');
+    const original = 'model = "leave-me-alone"';
+    await writeFixture(target, original);
+    await mkdir(dirname(paths.codexConfigPath), { recursive: true });
+    await link(target, paths.codexConfigPath);
+    const preset = makePreset('codex');
+    preset.activation.codexConfigModel = 'example-standard';
+    await expect(activatePreset(preset, options)).rejects.toThrow('Refusing to modify linked');
+    expect(await readFile(target, 'utf8')).toBe(original);
+    await expect(readFile(paths.configPath)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
   it('requires the legacy manifest before touching the active config', async () => {
@@ -282,7 +389,7 @@ describe('preset activation', () => {
     const userFile = join(paths.geminiLorderPluginDir, 'user.txt');
     const exported = join(paths.outDir, 'codex', 'AGENTS.md');
     await writeFixture(exported, 'old export');
-    await writeFixture(manifest, '{"previous":true}');
+    await writeFixture(manifest, '{"name":"lorder","previous":true}');
     await writeFixture(userFile, 'keep');
     const existing = [presetsPath, paths.codexAgentsPath, paths.geminiConfigPath, paths.configPath,
       paths.activeGlobalConfigPath, join(paths.codexSkillsDir, 'lorder-worker', 'SKILL.md'), manifest, userFile, exported];
@@ -334,6 +441,21 @@ describe('preset activation', () => {
     }
   });
 
+  it('rejects a Hub scan success response when the skill was not mounted', async () => {
+    const original = '{"other":{"mode":"global"}}';
+    const hubScanUrl = 'http://fixture.invalid/api/scan';
+    await writeFixture(paths.agentEnvHubScopesPath, original);
+    const scan = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}'));
+    const env = { AGENT_ENV_HUB_SCAN_URL: hubScanUrl };
+    await expect(activatePreset(makePreset('codex'), { ...options, hubScanUrl: undefined, env }))
+      .rejects.toThrow('did not mount the generated Lorder worker skill');
+    expect(scan).toHaveBeenCalledTimes(2);
+    expect(scan).toHaveBeenCalledWith(hubScanUrl, expect.objectContaining({ method: 'POST' }));
+    expect(await readFile(paths.agentEnvHubScopesPath, 'utf8')).toBe(original);
+    await expect(readFile(paths.activeGlobalConfigPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(readdir(paths.agentEnvHubSkillsDir)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it('does not publish active configs or exports when Hub sync fails', async () => {
     const agentEnvHubCliPath = join(dir, 'failing hub cli.mjs');
     await writeFixture(paths.agentEnvHubScopesPath, '{}');
@@ -349,8 +471,10 @@ describe('preset activation', () => {
 
   it('keeps the Antigravity commander disabled if Hub sync leaves Codex delegation available', async () => {
     const hubScanUrl = 'http://127.0.0.1:12345/api/scan';
-    await writeFixture(paths.agentEnvHubScopesPath, '{}');
-    await writeFixture(join(paths.codexSkillsDir, 'lorder-worker', 'SKILL.md'), 'stale Codex skill');
+    await writeFixture(paths.agentEnvHubScopesPath, '{"lorder-worker":{"mode":"selected","agentIds":["codex"]}}');
+    const previous = renderWorkerSkill(makePreset('codex').config);
+    await writeFixture(join(paths.agentEnvHubSkillsDir, 'lorder-worker', 'SKILL.md'), previous);
+    await writeFixture(join(paths.codexSkillsDir, 'lorder-worker', 'SKILL.md'), previous);
     const scan = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('{}'));
     const { audit, rolledBack } = await activatePreset(makePreset('antigravity'), { ...options, hubScanUrl });
     expect(rolledBack).toBe(true);
@@ -365,8 +489,9 @@ describe('preset activation', () => {
     const managedSkill = join(paths.agentEnvHubSkillsDir, 'lorder-worker', 'SKILL.md');
     const localSkill = join(paths.codexSkillsDir, 'lorder-worker', 'SKILL.md');
     await writeFixture(paths.agentEnvHubScopesPath, original);
-    await writeFixture(managedSkill, 'previous');
-    await writeFixture(localSkill, 'previous');
+    const previous = renderWorkerSkill(makePreset('codex').config);
+    await writeFixture(managedSkill, previous);
+    await writeFixture(localSkill, previous);
     const scan = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async () => {
       await rm(dirname(localSkill), { recursive: true });
       throw new Error('partial Hub sync');
@@ -377,7 +502,7 @@ describe('preset activation', () => {
     });
     await expect(activatePreset(makePreset('antigravity'), { ...options, hubScanUrl })).rejects.toThrow('partial Hub sync');
     expect(scan).toHaveBeenCalledTimes(2);
-    expect(await readFile(localSkill, 'utf8')).toBe('previous');
+    expect(await readFile(localSkill, 'utf8')).toBe(previous);
   });
 
   it('uses Hub HTTP when available and falls back to the injected Hub CLI only when needed', async () => {
@@ -459,7 +584,8 @@ describe('preset activation', () => {
     await writeFixture(paths.geminiConfigPath, original);
     await activatePreset(preset, options);
     expect(await readFile(paths.geminiConfigPath, 'utf8')).toBe(original);
-    await writeFixture(paths.agentEnvHubScopesPath, '{}');
+    await writeFixture(paths.agentEnvHubScopesPath, '{"lorder-worker":{"mode":"selected","agentIds":[]}}');
+    await writeFixture(join(paths.agentEnvHubSkillsDir, 'lorder-worker', 'SKILL.md'), renderWorkerSkill(makePreset('codex').config));
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
       await writeFixture(paths.geminiConfigPath, '{"new":42,"plugins":{"other":{},"lorder":{"enabled":false,"channel":"stable"}}}');
       return new Response('{}');

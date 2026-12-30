@@ -1,3 +1,5 @@
+import { DEFAULT_CODEX_WORKER_BLOCK } from './schema.js';
+
 type CodexTomlKeys = { model?: string; model_reasoning_effort?: string };
 type Block = { start: number; end: number; inner: string };
 
@@ -68,11 +70,10 @@ export function upsertTopLevelTomlKeys(content: string, updates: CodexTomlKeys):
 function legacyBlock(content: string): Block | null {
   const heading = /^# 后台工兵执行边界（受主控派活时）[ \t]*$/m.exec(content);
   if (!heading) return null;
-  const nextHeading = /^#{1,6}[ \t]/m.exec(content.slice(heading.index + heading[0].length));
-  const end = nextHeading ? heading.index + heading[0].length + nextHeading.index : content.length;
-  const section = content.slice(heading.index, end);
-  const inner = section.replace(/(?:\r?\n[ \t]*)+$/, '');
-  return { start: heading.index, end: heading.index + inner.length, inner };
+  const inner = DEFAULT_CODEX_WORKER_BLOCK.replace(/\n/g, newlineFor(content));
+  const end = heading.index + inner.length;
+  if (!content.startsWith(inner, heading.index) || (end !== content.length && !/^\r?\n/.test(content.slice(end)))) return null;
+  return { start: heading.index, end, inner };
 }
 
 function markerBlock(content: string): Block | null {
