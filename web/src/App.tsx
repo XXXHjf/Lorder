@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WrittenExportFile } from '../../src/compiler/shared.js';
 import type { LorderConfig } from '../../src/config/schema.js';
 import type { MachineAuditReport, PresetRecord, PresetStore } from '../../src/presets/index.js';
@@ -40,6 +40,7 @@ export function App() {
   const [doctorReport, setDoctorReport] = useState<DoctorReport | null>(null);
   const [doctorLoading, setDoctorLoading] = useState<boolean>(false);
   const [doctorError, setDoctorError] = useState<string | null>(null);
+  const doctorRequestRef = useRef<AbortController | null>(null);
   const [presetStore, setPresetStore] = useState<Pick<PresetStore, 'activePresetId' | 'presets'> | null>(null);
   const [presetAudit, setPresetAudit] = useState<MachineAuditReport | null>(null);
   const [presetAction, setPresetAction] = useState<PresetAction | null>(null);
@@ -50,24 +51,28 @@ export function App() {
   const busy = saving || compiling || presetAction !== null;
 
   const loadDoctor = useCallback(async () => {
+    doctorRequestRef.current?.abort();
+    const controller = new AbortController();
+    doctorRequestRef.current = controller;
+    const { signal } = controller;
     setDoctorLoading(true);
     setDoctorError(null);
     try {
-      const report = await fetchDoctor();
-      setDoctorReport(report);
+      const report = await fetchDoctor(signal);
+      if (!signal.aborted) setDoctorReport(report);
     } catch (error) {
-      setDoctorError(error instanceof Error ? error.message : t.messages.doctorFailed);
+      if (!signal.aborted) setDoctorError(errorMessage(error));
     } finally {
-      setDoctorLoading(false);
+      if (!signal.aborted) setDoctorLoading(false);
     }
-  }, [t.messages.doctorFailed]);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     async function init() {
       setLoading(true);
       setErrorBanner(null);
-      const [cfgRes, docRes, presetRes] = await Promise.allSettled([fetchConfig(), fetchDoctor(), fetchPresets()]);
+      const [cfgRes, presetRes] = await Promise.allSettled([fetchConfig(), fetchPresets()]);
       if (cancelled) return;
 
       if (cfgRes.status === 'fulfilled') {
@@ -77,12 +82,6 @@ export function App() {
         setLocale(cfgRes.value.config.ruleLanguage);
       } else {
         setErrorBanner(errorMessage(cfgRes.reason));
-      }
-
-      if (docRes.status === 'fulfilled') {
-        setDoctorReport(docRes.value);
-      } else {
-        setDoctorError(errorMessage(docRes.reason));
       }
 
       if (presetRes.status === 'fulfilled') {
@@ -98,6 +97,11 @@ export function App() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    void loadDoctor();
+    return () => doctorRequestRef.current?.abort();
+  }, [loadDoctor]);
 
   function updateConfig(next: LorderConfig) {
     setConfig(next);

@@ -139,6 +139,7 @@ export interface UiDictionary {
     defaultModelLabel: string;
     escalationModelLabel: string;
     modelPresetLabel: string;
+    modelCliDefaultOption: string;
     modelCustomOption: string;
     customModelInputPlaceholder: string;
     defaultEffortLabel: string;
@@ -191,7 +192,6 @@ export interface UiDictionary {
   messages: {
     savedOk: string;
     compiledOk: string;
-    doctorFailed: string;
   };
 }
 
@@ -393,6 +393,7 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
       defaultModelLabel: 'Default model',
       escalationModelLabel: 'Escalation model',
       modelPresetLabel: 'Preset',
+      modelCliDefaultOption: 'CLI default',
       modelCustomOption: 'Custom input...',
       customModelInputPlaceholder: 'Type any model ID (e.g. gpt-5.4, deepseek-r1)',
       defaultEffortLabel: 'Default reasoning effort',
@@ -480,7 +481,6 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
     messages: {
       savedOk: 'Project draft saved. Changes have not been applied to the preset.',
       compiledOk: 'Project draft saved and compiled. Changes have not been applied to the preset. Files exported',
-      doctorFailed: 'Failed to load environment diagnostics.',
     },
   },
   'zh-CN': {
@@ -680,6 +680,7 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
       defaultModelLabel: '日常默认模型',
       escalationModelLabel: '疑难攻坚模型',
       modelPresetLabel: '快捷预设',
+      modelCliDefaultOption: '跟随 CLI',
       modelCustomOption: '自定义手填...',
       customModelInputPlaceholder: '可输入任意模型名（如 gpt-5.4、deepseek-r1）',
       defaultEffortLabel: '日常思考深度',
@@ -767,7 +768,6 @@ export const dictionaries: Record<UiLocale, UiDictionary> = {
     messages: {
       savedOk: '项目草稿已保存，改动尚未应用到预设。',
       compiledOk: '项目草稿已保存并编译，改动尚未应用到预设。导出文件数',
-      doctorFailed: '加载环境体检信息失败。',
     },
   },
 };

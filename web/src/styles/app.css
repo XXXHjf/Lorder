@@ -828,9 +828,10 @@ input[type="checkbox"][switch]:focus-visible {
   font-family: var(--font-mono);
   font-size: 12.5px;
   line-height: 1.55;
-  overflow-x: auto;
+  overflow: auto;
   max-height: 460px;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .written-list {
@@ -846,6 +847,14 @@ input[type="checkbox"][switch]:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.written-list code {
+  overflow-wrap: anywhere;
+}
+
+.written-list .muted-copy {
+  flex-shrink: 0;
 }
 
 .doctor-summary-bar {
@@ -1041,6 +1050,11 @@ input[type="checkbox"][switch]:focus-visible {
 @media (max-width: 640px) {
   .app-shell {
     padding: 12px;
+  }
+
+  .section-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .threshold-grid,

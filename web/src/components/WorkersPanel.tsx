@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { MODEL_PRESETS } from '../../../src/config/presets.js';
 import {
   EFFORT_LEVELS,
@@ -22,9 +23,7 @@ type CliWorkerId = (typeof CLI_WORKERS)[number];
 
 interface ModelPickerProps {
   label: string;
-  presetLabel: string;
-  customOptionLabel: string;
-  placeholder: string;
+  t: UiDictionary['workers'];
   value: string;
   presets: readonly string[];
   inputTestId: string;
@@ -33,14 +32,13 @@ interface ModelPickerProps {
 
 function ModelPicker({
   label,
-  presetLabel,
-  customOptionLabel,
-  placeholder,
+  t,
   value,
   presets,
   inputTestId,
   onChange,
 }: ModelPickerProps) {
+  const inputRef = useRef<HTMLInputElement>(null);
   const matchedPreset = presets.includes(value) ? value : CUSTOM_SENTINEL;
 
   return (
@@ -48,28 +46,32 @@ function ModelPicker({
       <div className="field-label">{label}</div>
       <div className="model-picker-controls">
         <select
-          aria-label={`${label} (${presetLabel})`}
+          aria-label={`${label} (${t.modelPresetLabel})`}
           value={matchedPreset}
           onChange={(event) => {
             const next = event.currentTarget.value;
-            if (next !== CUSTOM_SENTINEL) {
+            if (next === CUSTOM_SENTINEL) {
+              inputRef.current?.focus();
+              inputRef.current?.select();
+            } else {
               onChange(next);
             }
           }}
         >
           {presets.map((preset) => (
             <option key={preset} value={preset}>
-              {preset}
+              {preset === 'cli-default' ? t.modelCliDefaultOption : preset}
             </option>
           ))}
-          <option value={CUSTOM_SENTINEL}>{customOptionLabel}</option>
+          <option value={CUSTOM_SENTINEL}>{t.modelCustomOption}</option>
         </select>
         <input
+          ref={inputRef}
           type="text"
           aria-label={label}
           data-testid={inputTestId}
           value={value}
-          placeholder={placeholder}
+          placeholder={t.customModelInputPlaceholder}
           onChange={(event) => onChange(event.currentTarget.value)}
         />
       </div>
@@ -143,9 +145,7 @@ export function WorkersPanel({ config, t, onChange }: WorkersPanelProps) {
 
               <ModelPicker
                 label={t.workers.defaultModelLabel}
-                presetLabel={t.workers.modelPresetLabel}
-                customOptionLabel={t.workers.modelCustomOption}
-                placeholder={t.workers.customModelInputPlaceholder}
+                t={t.workers}
                 value={worker.defaultModel}
                 presets={MODEL_PRESETS[id]}
                 inputTestId={`${testIdPrefix}-default-model`}
@@ -166,9 +166,7 @@ export function WorkersPanel({ config, t, onChange }: WorkersPanelProps) {
 
               <ModelPicker
                 label={t.workers.escalationModelLabel}
-                presetLabel={t.workers.modelPresetLabel}
-                customOptionLabel={t.workers.modelCustomOption}
-                placeholder={t.workers.customModelInputPlaceholder}
+                t={t.workers}
                 value={worker.escalationModel}
                 presets={MODEL_PRESETS[id]}
                 inputTestId={`${testIdPrefix}-escalation-model`}
@@ -248,9 +246,7 @@ export function WorkersPanel({ config, t, onChange }: WorkersPanelProps) {
 
           <ModelPicker
             label={t.workers.defaultModelLabel}
-            presetLabel={t.workers.modelPresetLabel}
-            customOptionLabel={t.workers.modelCustomOption}
-            placeholder={t.workers.customModelInputPlaceholder}
+            t={t.workers}
             value={workers.custom.defaultModel}
             presets={MODEL_PRESETS.custom}
             inputTestId="custom-default-model"
@@ -259,9 +255,7 @@ export function WorkersPanel({ config, t, onChange }: WorkersPanelProps) {
 
           <ModelPicker
             label={t.workers.escalationModelLabel}
-            presetLabel={t.workers.modelPresetLabel}
-            customOptionLabel={t.workers.modelCustomOption}
-            placeholder={t.workers.customModelInputPlaceholder}
+            t={t.workers}
             value={workers.custom.escalationModel}
             presets={MODEL_PRESETS.custom}
             inputTestId="custom-escalation-model"

@@ -111,8 +111,8 @@ export function compileConfigToDisk(config: LorderConfig): Promise<CompileRespon
   });
 }
 
-export function fetchDoctor(): Promise<DoctorReport> {
-  return requestJson<DoctorReport>('/api/doctor');
+export function fetchDoctor(signal: AbortSignal): Promise<DoctorReport> {
+  return requestJson<DoctorReport>('/api/doctor', { signal });
 }
 
 export function fetchPresets(): Promise<PresetsResponse> {

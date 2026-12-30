@@ -140,6 +140,23 @@ describe('Lorder Web Console App', () => {
     vi.unstubAllGlobals();
   });
 
+  it('opens the editor while environment diagnostics are pending', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.mocked(fetch);
+    const original = fetchMock.getMockImplementation()!;
+    const doctor = Promise.withResolvers<Response>();
+    fetchMock.mockImplementation((url, init) => url === '/api/doctor' ? doctor.promise : original(url, init));
+
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Delegation strategy' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Environment Doctor' }));
+    expect(screen.getByRole('button', { name: 'Checking...' })).toBeDisabled();
+
+    doctor.resolve(Response.json(createMockDoctor()));
+    expect(await screen.findByText('codex-cli 0.173.0')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Re-run check' })).toBeEnabled();
+  });
+
   it('couples L1-L4 presets, switches to custom on single edits, switches EN/中文, and accepts custom models', async () => {
     const user = userEvent.setup();
     render(<App />);
@@ -171,10 +188,18 @@ describe('Lorder Web Console App', () => {
     expect(screen.getByRole('heading', { name: 'Antigravity CLI (agy)' })).toBeInTheDocument();
     expect(screen.getByTestId('antigravity-default-model')).toHaveValue(createDefaultConfig().workers.antigravity.defaultModel);
 
-    const codexModelInput = screen.getByTestId('codex-default-model');
-    await user.clear(codexModelInput);
-    await user.type(codexModelInput, 'custom-model-2026');
+    const codexWorker = screen.getByRole('heading', { name: 'OpenAI Codex CLI' }).closest('article')!;
+    const codexModelPreset = within(codexWorker).getByRole('combobox', { name: 'Default model (Preset)' });
+    const codexModelInput = screen.getByTestId<HTMLInputElement>('codex-default-model');
+    const initialModel = createDefaultConfig().workers.codex.defaultModel;
+    await user.selectOptions(codexModelPreset, 'Custom input...');
+    expect(codexModelInput).toHaveFocus();
+    expect(codexModelInput).toHaveValue(initialModel);
+    expect(codexModelInput.selectionStart).toBe(0);
+    expect(codexModelInput.selectionEnd).toBe(initialModel.length);
+    await user.keyboard('custom-model-2026');
     expect(codexModelInput).toHaveValue('custom-model-2026');
+    expect(codexModelPreset).toHaveDisplayValue('Custom input...');
 
     await user.click(screen.getByRole('button', { name: '4-Host Preview & Compile' }));
     await waitFor(() => {
